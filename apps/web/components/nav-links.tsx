@@ -1,0 +1,41 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { cn } from "@/lib/utils";
+
+type Item = { href: string; label: string };
+
+export function NavLinks({ items, label, vertical }: { items: Item[]; label: string; vertical?: boolean }) {
+  const pathname = usePathname();
+  const navRef = useRef<HTMLElement>(null);
+  // Phone menu row scrolls sideways: keep the current page's pill in view (e.g. "Settings" at the end).
+  useEffect(() => {
+    if (vertical) return;
+    navRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [pathname, vertical]);
+  return (
+    <nav ref={navRef} aria-label={label}>
+      <ul className={cn("flex gap-1", vertical ? "flex-col" : "overflow-x-auto px-2 py-2")}>
+        {items.map((item) => {
+          const active = pathname === item.href;
+          return (
+            <li key={item.href} className="shrink-0">
+              <Link
+                href={item.href}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex min-h-11 items-center rounded-md px-3 text-sm font-medium",
+                  active ? "bg-primary text-primary-foreground" : "hover:bg-muted",
+                )}
+              >
+                {item.label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
