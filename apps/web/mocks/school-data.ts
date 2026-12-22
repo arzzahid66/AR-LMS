@@ -2,9 +2,21 @@
 // Each demo school has its own data. Some names (e.g. "Ayesha Khan") and admission numbers appear in
 // both schools on purpose: records are never matched across schools (RULES R1.6).
 // The fee ledger is built with lib/fees.ts so its numbers follow the same rules as the screens.
+// Attendance: past school days (Mon-Fri) from 2 Nov; today only for the class the mock teacher already marked.
 
 import { buildChallans, payableMinor, recordPayment } from "@/lib/fees";
-import type { Family, Guardian, Ledger, SchoolData, SchoolClass, Section, Student } from "@/mocks/school-types";
+import type {
+  Announcement,
+  AttendanceRecord,
+  AttendanceStatus,
+  Family,
+  Guardian,
+  Ledger,
+  SchoolData,
+  SchoolClass,
+  Section,
+  Student,
+} from "@/mocks/school-types";
 
 type Config = {
   slug: string;
@@ -15,6 +27,10 @@ type Config = {
   girls: string[];
   tuitionRupees: number[]; // per class
   attendance: { present: number; total: number };
+  teacherName: string;
+  teacherSections: number[]; // indexes into the sections list
+  markedTodaySection: number | null;
+  announcements: Omit<Announcement, "id">[];
 };
 
 const TODAY = "2026-12-22";
@@ -129,8 +145,45 @@ function buildSchool(cfg: Config): SchoolData {
     else if (i % 4 === 1) pay(c.id, 100000, `2026-12-${pad(2 + (i % 18), 2)}`, i);
   });
 
+  // Attendance history. Deterministic pattern: ~5% absent, ~6% late, ~2% on leave.
+  const markedBy = `${s}-teacher`;
+  const attendance: AttendanceRecord[] = [];
+  const statusFor = (i: number, day: number): AttendanceStatus => {
+    const h = (i * 31 + day * 17 + i * day) % 100;
+    return h < 5 ? "absent" : h < 11 ? "late" : h < 13 ? "leave" : "present";
+  };
+  let day = 0;
+  for (let t = Date.UTC(2026, 10, 2); t < Date.UTC(2026, 11, 22); t += 86_400_000) {
+    const d = new Date(t);
+    if (d.getUTCDay() === 0 || d.getUTCDay() === 6) continue;
+    const date = d.toISOString().slice(0, 10);
+    day++;
+    active.forEach((st, i) => {
+      const status = statusFor(i, day);
+      const minute = status === "late" ? 40 : 5;
+      attendance.push({ student_id: st.id, date, status, source: "manual", marked_by: markedBy, marked_at: `${date}T08:${pad(minute, 2)}:00+05:00` });
+    });
+  }
+  if (cfg.markedTodaySection !== null) {
+    const sectionId = sections[cfg.markedTodaySection].id;
+    active.forEach((st, i) => {
+      if (st.section_id !== sectionId) return;
+      const status = i % 4 === 1 ? "late" : "present";
+      attendance.push({ student_id: st.id, date: TODAY, status, source: "manual", marked_by: markedBy, marked_at: `${TODAY}T08:10:00+05:00` });
+    });
+  }
+
   return {
     ...ledger,
+    attendance,
+    notifications: [],
+    attendance_saves: [],
+    announcements: cfg.announcements.map((a, i) => ({ id: `${s}-ann-${i + 1}`, ...a })),
+    session: {
+      teacher_name: cfg.teacherName,
+      teacher_section_ids: cfg.teacherSections.map((n) => sections[n].id),
+      parent_family_id: families[0].id,
+    },
     today: TODAY,
     classes,
     sections,
@@ -153,6 +206,13 @@ const CONFIGS: Config[] = [
     girls: ["Ayesha", "Fatima", "Zainab", "Maryam", "Hira", "Aiman", "Sana", "Iqra", "Areeba", "Mahnoor", "Hafsa", "Noor", "Laiba", "Anaya", "Eman"],
     tuitionRupees: [2500, 2800, 3000, 3200, 3500],
     attendance: { present: 27, total: 29 },
+    teacherName: "Saima Rafiq",
+    teacherSections: [0, 3], // Class 1 A (not marked yet today), Class 4 A (marked at 08:10)
+    markedTodaySection: 3,
+    announcements: [
+      { title: "Winter break", body: "School is closed from 25 December to 1 January.", publish_at: "2026-12-20T09:00:00+05:00" },
+      { title: "Parent-teacher meeting", body: "Saturday 9 January, 9 am to 12 pm.", publish_at: "2026-12-15T09:00:00+05:00" },
+    ],
   },
   {
     slug: "city-grammar",
@@ -163,6 +223,14 @@ const CONFIGS: Config[] = [
     girls: ["Ayesha", "Alishba", "Hoorain", "Minahil", "Rida", "Dua", "Inaya", "Zoya", "Mehwish", "Komal", "Rabia", "Hania", "Amna", "Esha", "Sidra"],
     tuitionRupees: [4000, 4200, 4500, 4800, 5000],
     attendance: { present: 26, total: 29 },
+    teacherName: "Nadia Hassan",
+    teacherSections: [0], // Nursery A
+    markedTodaySection: null,
+    announcements: [
+      { title: "Winter uniform", body: "Please send children in winter uniform from Monday.", publish_at: "2026-12-21T08:00:00+05:00" },
+      { title: "Sports day", body: "Sports day is on 15 January. Parents are welcome.", publish_at: "2026-12-18T08:00:00+05:00" },
+      { title: "Fee reminder", body: "December fee is due by 28 December.", publish_at: "2026-12-10T08:00:00+05:00" },
+    ],
   },
 ];
 

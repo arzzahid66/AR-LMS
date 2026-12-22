@@ -85,7 +85,53 @@ export type Ledger = {
   allocations: PaymentAllocation[];
 };
 
-export type SchoolData = Ledger & {
+export type AttendanceStatus = "present" | "absent" | "late" | "leave";
+
+/** One per student per day (planned key: enrollment_id + date). */
+export type AttendanceRecord = {
+  student_id: string;
+  date: string;
+  status: AttendanceStatus;
+  source: "manual";
+  marked_by: string;
+  marked_at: string;
+};
+
+/** A queued parent alert (planned `notifications` row with send_after = save time + undo window). */
+export type AttendanceNotification = {
+  id: string;
+  student_id: string;
+  date: string;
+  kind: "present" | "absent" | "late" | "update";
+  status: AttendanceStatus;
+  send_after: string;
+  cancelled: boolean;
+};
+
+/** One teacher "Save" (kept so it can be undone inside the window). `before` = records it replaced. */
+export type AttendanceSave = {
+  id: string;
+  section_id: string;
+  date: string;
+  saved_at: string;
+  student_ids: string[];
+  before: AttendanceRecord[];
+  notification_ids: string[];
+  undone: boolean;
+};
+
+export type AttendanceLedger = {
+  attendance: AttendanceRecord[];
+  notifications: AttendanceNotification[];
+  attendance_saves: AttendanceSave[];
+};
+
+export type Announcement = { id: string; title: string; body: string; publish_at: string };
+
+/** Who the mock teacher / parent login is (planned: from the session + teaching_assignments / student_guardians). */
+export type MockSession = { teacher_name: string; teacher_section_ids: string[]; parent_family_id: string };
+
+export type SchoolData = Ledger & AttendanceLedger & {
   today: string; // fixed "today" for the prototype
   classes: SchoolClass[];
   sections: Section[];
@@ -95,4 +141,24 @@ export type SchoolData = Ledger & {
   fee_heads: FeeHead[];
   fee_structures: FeeStructure[];
   attendance_today: { present: number; total: number };
+  announcements: Announcement[];
+  session: MockSession;
 };
+
+/** Fields a scoped view (teacher / parent) may leave out entirely; the client store fills them with empty values. */
+export type OmittableKey =
+  | "families"
+  | "guardians"
+  | "fee_heads"
+  | "fee_structures"
+  | "challans"
+  | "items"
+  | "payments"
+  | "allocations"
+  | "notifications"
+  | "attendance_saves"
+  | "announcements"
+  | "attendance_today";
+
+/** What the server sends to one login. Every other SchoolData field must be listed on purpose. */
+export type SchoolView = Omit<SchoolData, OmittableKey> & Partial<Pick<SchoolData, OmittableKey>>;

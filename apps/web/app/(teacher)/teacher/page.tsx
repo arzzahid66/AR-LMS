@@ -1,5 +1,5 @@
-import { AreaHome } from "@/components/area-home";
+import { TeacherHome } from "@/components/teacher/teacher-home";
 
 export default function Page() {
-  return <AreaHome />;
+  return <TeacherHome />;
 }
