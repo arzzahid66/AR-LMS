@@ -7,8 +7,8 @@ Format per entry: date · phase/milestone · what changed · decisions · next s
 ---
 
 ## Current status
-- **Phase:** 0A (clickable UI prototype): in progress, slice 1 of 4 done
-- **Next step:** Phase 0A slice 2 (`0a-platform`): super admin schools list + school detail with module toggles
+- **Phase:** 0A (clickable UI prototype): in progress, slices 1–2 of 4 done
+- **Next step:** Phase 0A slice 3 (`0a-admin`): admin dashboard, students + 4-step registration, fee challan + counter collection
 - **Blocked on owner:** nothing for Phase 0A. Name/domain can come later. See [docs/KICKOFF-CHECKLIST.md](docs/KICKOFF-CHECKLIST.md) for later inputs.
 
 ## Phase checklist
@@ -26,6 +26,12 @@ Format per entry: date · phase/milestone · what changed · decisions · next s
 ---
 
 ## Log
+
+### 2026-12-22: Phase 0A slice 2, Super Admin console (`0a-platform`)
+- `/platform` summary, schools list (search, cards/table), school detail (branding preview, module switches with limits, suspend/reactivate), feature flags (off/pilot/general/retired + pilot schools); mock client state only
+- Pipeline: fss-frontend → fss-pwa-mobile PASS (2 layout fixes) → fss-qa **READY FOR OWNER** (unit 12/12, e2e 44/44)
+- Handoff: `docs/handoffs/0a-platform.md`. Commit `0e431c7`
+- Later (non-blocking a11y notes in handoff): unique labels on flag Stage selects, switch track contrast, chip list for many schools
 
 ### 2026-12-22: Phase 0A slice 1, app shell (`0a-shell`)
 - Built `apps/web` (Next.js 16 + TS + Tailwind v4) in a pnpm monorepo: two mock schools with their own branding and modules, mock login per role, role menus that hide modules that are off, per-school PWA manifest + icons, 360px layout, i18n skeleton, `formatRupees` paisa helper
