@@ -48,6 +48,7 @@ Every person and every AI agent working on this repo must follow them. If a task
 3. Migrations are **additive** (expand → migrate → contract). No destructive change in one step.
 4. **White-label**: each school's name, logo, colours, domain, PWA manifest, notifications and PDFs carry the school's brand. Our brand appears only as an optional "Powered by".
 5. **School branding & website settings** (owner decision 2026-12-22): each school's admin manages its own **name, logo, colours and HD images** (hero/slider, campus gallery) from **Settings**, with no developer needed. The same settings feed the app, PDFs and the **school website we build and host for them**. Images go to object storage, and we serve resized, compressed versions for speed on phones.
+6. **Per-school colour scheme & theme** (owner decision 2026-12-22): each school picks its **own colour scheme** (primary, secondary/accent, plus light/dark mode where offered) from Settings, either from ready-made presets or custom colours. It can be changed any time and applies everywhere (app, PWA theme colour, PDFs, school website) **without code changes or redeploy**. Build all UI on theme tokens (CSS variables), never hard-coded colours. The system checks text contrast and warns if a chosen colour is hard to read; a "reset to default" option is always available.
 
 ## R6. Stack (fixed)
 - Backend: Python 3.12, FastAPI, SQLAlchemy 2, Alembic, Pydantic v2
