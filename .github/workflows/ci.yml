@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16.16-alpine
+        env:
+          POSTGRES_PASSWORD: ci-superuser
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 3s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      # Throwaway CI-only credentials for an ephemeral database (not secrets).
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: ci-superuser
+      FSS_OWNER_PASSWORD: ci-owner
+      FSS_APP_PASSWORD: ci-app
+      MIGRATION_DATABASE_URL: postgresql+asyncpg://fss_owner:ci-owner@localhost:5432/fss
+      # CI has no PgBouncer: the app role connects to Postgres directly.
+      DATABASE_URL: postgresql+asyncpg://fss_app:ci-app@localhost:5432/fss
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.12.19"
+      - name: Install deps
+        working-directory: apps/api
+        run: uv sync --frozen
+      - name: Create DB and roles (same script as local Docker)
+        run: sh infra/postgres/init/01-roles.sh
+      - run: make lint-api
+      - run: make migrate
+      - run: make test-api
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: make lint-web
+      - run: make test-web
+      - run: pnpm --filter web build
+      - name: E2E (Playwright, chromium)
+        run: |
+          pnpm --filter web exec playwright install --with-deps chromium
+          make e2e

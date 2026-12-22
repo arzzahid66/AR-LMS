@@ -1,0 +1,81 @@
+# Local development stack only (RULES R6). Run via the root Makefile: `make dev` / `make down`.
+# Values come from the root .env (copied from .env.example). Host ports bind to 127.0.0.1 only.
+name: fss-lms
+
+services:
+  postgres:
+    image: postgres:16.16-alpine
+    environment:
+      # Bootstrap superuser: used only by the init script, never by the app or migrations.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      FSS_OWNER_PASSWORD: ${FSS_OWNER_PASSWORD:?set in .env}
+      FSS_APP_PASSWORD: ${FSS_APP_PASSWORD:?set in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d fss"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.25.1-p0
+    environment:
+      DB_HOST: postgres
+      DB_NAME: fss
+      DB_USER: fss_app
+      DB_PASSWORD: ${FSS_APP_PASSWORD:?set in .env}
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      LISTEN_PORT: "6432"
+    ports:
+      - "127.0.0.1:${PGBOUNCER_HOST_PORT:-6432}:6432"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "6432"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ../apps/api
+    command:
+      ["/opt/venv/bin/uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    environment:
+      # App role through PgBouncer (never the owner or superuser).
+      DATABASE_URL: postgresql+asyncpg://fss_app:${FSS_APP_PASSWORD}@pgbouncer:6432/fss
+      # Docker Desktop on Windows doesn't forward file events into bind mounts.
+      WATCHFILES_FORCE_POLLING: "true"
+    volumes:
+      - ../apps/api:/app
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-8000}:8000"
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:

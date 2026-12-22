@@ -71,7 +71,18 @@ main session (lead) → fss-backend → fss-frontend → fss-pwa-mobile → fss-
 - If the owner made a new decision, add it to RULES.md with the date.
 
 ## Commands
-_To be filled in Phase 0B._ Planned: `make dev`, `make test`, `make migrate`, `make gen-client`, `make lint`.
+Run from the repo root (Git Bash on Windows needs GNU make, e.g. `winget install ezwinports.make`). Needs Docker, uv, pnpm. Copy `.env.example` to `.env` first (local dev values only; never commit `.env`).
+
+| Command | What it does |
+|---|---|
+| `make dev` | Start Postgres 16, PgBouncer (transaction mode), Redis and the API (reload) in Docker; API at http://127.0.0.1:8000/health. Web: `pnpm dev` on the host |
+| `make down` | Stop the stack (database volume is kept) |
+| `make migrate` | Alembic `upgrade head` as the owner role (`MIGRATION_DATABASE_URL`) |
+| `make test` | API pytest (needs `make dev` + `make migrate`) and web unit tests |
+| `make lint` | ruff, ruff format check, mypy (strict), eslint, tsc |
+| `make e2e` | Web Playwright tests |
+
+Planned: `make gen-client` (OpenAPI → `packages/api-client`).
 
 ## Language
 The owner discusses in Hindi/Urdu; code, comments, commit messages and docs are in English.
