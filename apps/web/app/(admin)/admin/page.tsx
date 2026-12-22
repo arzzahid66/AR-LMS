@@ -1,5 +1,5 @@
-import { AreaHome } from "@/components/area-home";
+import { AdminDashboard } from "@/components/admin/dashboard";
 
 export default function Page() {
-  return <AreaHome />;
+  return <AdminDashboard />;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRupees } from "./money";
+import { formatRupees, parseRupees } from "./money";
 
 describe("formatRupees", () => {
   it("formats whole rupees with thousands separators", () => {
@@ -26,5 +26,18 @@ describe("formatRupees", () => {
   it("rejects non-integer numbers", () => {
     expect(() => formatRupees(12.5)).toThrow(RangeError);
     expect(() => formatRupees(Number.NaN)).toThrow(RangeError);
+  });
+});
+
+describe("parseRupees", () => {
+  it("turns typed rupees into whole paisa", () => {
+    expect(parseRupees("1250")).toBe(125000);
+    expect(parseRupees("1,250")).toBe(125000);
+    expect(parseRupees(" 1250.5 ")).toBe(125050);
+    expect(parseRupees("0.05")).toBe(5);
+  });
+
+  it("rejects anything that is not a plain amount", () => {
+    for (const bad of ["", "abc", "-50", "12.345", "1e3", "Rs 50"]) expect(parseRupees(bad)).toBeNull();
   });
 });

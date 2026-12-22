@@ -16,3 +16,14 @@ export function formatRupees(amountMinor: bigint | number): string {
   const fraction = paisa === BigInt(0) ? "" : `.${paisa.toString().padStart(2, "0")}`;
   return `${negative ? "-" : ""}Rs ${grouped}${fraction}`;
 }
+
+/**
+ * Parse what a user typed in rupees ("1,250" or "1250.5") into whole paisa, with string math only.
+ * Returns null when the text is not a plain amount with at most 2 decimals.
+ */
+export function parseRupees(text: string): number | null {
+  const clean = text.trim().replaceAll(",", "");
+  const match = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(clean);
+  if (!match) return null;
+  return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+}
