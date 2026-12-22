@@ -7,14 +7,14 @@ Format per entry: date · phase/milestone · what changed · decisions · next s
 ---
 
 ## Current status
-- **Phase:** 0B (backend foundation): slices 1–4 done (QA READY FOR OWNER); slice 5 testing deploy waiting on owner decision. 0A approved by owner 2026-12-22
-- **Next step:** owner decides: (a) testing deploy now (needs Vercel + Neon accounts, plus deploy prerequisites C2, C4, T1) or (b) start M1 (auth, roles, branches, Super Admin v1) and deploy after M1
+- **Phase:** 1, M1 (auth, roles, branches + Super Admin v1): in progress. 0B slices 1–4 done; testing deploy moved to after M1 (owner 2026-12-22)
+- **Next step:** M1 slice 1 `m1-auth` (users, argon2, JWT login per school, first-login password change, reset link, auth by default)
 - **Blocked on owner:** create `.env.example` at repo root (template in `docs/handoffs/0b-api-skeleton.md`; agents are not allowed to write `.env*` files)
 - **Blocked on owner:** nothing for Phase 0A. Name/domain can come later. See [docs/KICKOFF-CHECKLIST.md](docs/KICKOFF-CHECKLIST.md) for later inputs.
 
 ## Phase checklist
 - [x] Phase 0A: clickable UI prototype approved by owner (2026-12-22)
-- [ ] Phase 0B: backend foundation (tenant middleware, RLS, audit, leak test, CI)
+- [x] Phase 0B: backend foundation (tenant middleware, RLS, audit, leak test, CI); testing deploy after M1
 - [ ] M1: Auth, roles, branches
 - [ ] M2: Academics & people
 - [ ] M3: Attendance + parent alerts
@@ -27,6 +27,12 @@ Format per entry: date · phase/milestone · what changed · decisions · next s
 ---
 
 ## Log
+
+### 2026-12-22: Start M1
+- Owner: start next phase; testing deploy (Vercel + Neon) after M1
+- Branch `feature/m1-auth`, stacked on `feature/phase-0b-foundation` (nothing pushed yet; push needs the owner)
+- M1 slices planned: (1) `m1-auth` users + login + password change/reset + auth by default (T1) (2) `m1-roles` custom roles, permissions, branch-scoped user roles, branches + academic sessions (3) `m1-platform-api` platform role/DB access, super admins with TOTP 2FA, platform audit log, schools onboard/branding/plans/modules/flags/suspend (4) `m1-platform-ui` wire the Super Admin console (5) `m1-school-ui` login, users/roles/branches screens
+- Defaults until the owner says otherwise: seeded roles per RULES R2.2; reset by email link (dev: link printed in the API log, no real email/SMS provider yet)
 
 ### 2026-12-22: Phase 0B slice 4, generated API client + web shell from API (`0b-api-client`)
 - `make openapi` (deterministic, no DB) + stale check; `packages/api-client` (openapi-typescript + openapi-fetch) + `make gen-client` + CI check; `/tenant` lists only registered modules
