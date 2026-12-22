@@ -8,7 +8,8 @@ Format per entry: date · phase/milestone · what changed · decisions · next s
 
 ## Current status
 - **Phase:** 0B (backend foundation): in progress. 0A approved by owner 2026-12-22
-- **Next step:** 0B slice 1 `0b-api-skeleton` (apps/api, docker-compose, Alembic, Makefile, CI)
+- **Next step:** 0B slice 2 `0b-tenancy` (control tables, RLS, DB roles grants, tenant middleware, audit triggers, leak test)
+- **Blocked on owner:** create `.env.example` at repo root (template in `docs/handoffs/0b-api-skeleton.md`; agents are not allowed to write `.env*` files)
 - **Blocked on owner:** nothing for Phase 0A. Name/domain can come later. See [docs/KICKOFF-CHECKLIST.md](docs/KICKOFF-CHECKLIST.md) for later inputs.
 
 ## Phase checklist
@@ -26,6 +27,12 @@ Format per entry: date · phase/milestone · what changed · decisions · next s
 ---
 
 ## Log
+
+### 2026-12-22: Phase 0B slice 1, API skeleton (`0b-api-skeleton`)
+- `apps/api` (FastAPI, Python 3.12 via uv, SQLAlchemy async, Alembic baseline), `/health` + `/health/db`; roles `fss_owner` (migrations) / `fss_app` (no superuser/BYPASSRLS, no default grants); Docker stack (Postgres 16 on host port 5433, PgBouncer transaction mode, Redis, API); Makefile; GitHub Actions CI
+- Pipeline: fss-backend → fss-security PASS (6 low findings deferred: pin actions by SHA, persist-credentials false, SecretStr DB URL, narrower Makefile export, compose local-only comment, Redis password) → fss-qa **READY FOR OWNER** (api 5 tests, web 43, e2e 89)
+- GNU make installed on the dev machine via winget (user scope)
+- Open: `.env.example` (owner), `/health/db` timeout when Postgres is down behind PgBouncer (next slice)
 
 ### 2026-12-22: Owner approved Phase 0A; start Phase 0B
 - Owner: "theek hai, done"; UI/design polish can happen later when screens are wired to the real API (M1–M5)
