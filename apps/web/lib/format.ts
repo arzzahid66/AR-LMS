@@ -1,0 +1,10 @@
+// Shared display formatters (money is in lib/money.ts). Fixed time zone so server and browser render
+// the same text (no hydration mismatch). Planned: the school's own `tenants.timezone`.
+
+const count = new Intl.NumberFormat("en-PK");
+const dateTime = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Karachi" });
+const date = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "Asia/Karachi" });
+
+export const formatCount = (n: number) => count.format(n);
+export const formatDateTime = (iso: string) => dateTime.format(new Date(iso));
+export const formatDate = (isoDate: string) => date.format(new Date(`${isoDate}T00:00:00+05:00`));

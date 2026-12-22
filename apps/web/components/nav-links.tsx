@@ -19,7 +19,9 @@ export function NavLinks({ items, label, vertical }: { items: Item[]; label: str
     <nav ref={navRef} aria-label={label}>
       <ul className={cn("flex gap-1", vertical ? "flex-col" : "overflow-x-auto px-2 py-2")}>
         {items.map((item) => {
-          const active = pathname === item.href;
+          // Sub-pages (e.g. /platform/schools/al-noor) keep their section active; area homes match exactly.
+          const isSection = item.href.split("/").length > 2;
+          const active = pathname === item.href || (isSection && pathname.startsWith(`${item.href}/`));
           return (
             <li key={item.href} className="shrink-0">
               <Link
