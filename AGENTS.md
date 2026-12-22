@@ -5,11 +5,12 @@ Instructions for any AI coding agent (Claude Code, Codex, Cursor, etc.) and any 
 ## Project
 Multi-tenant, white-label school management system + LMS (FastAPI + Next.js PWA + PostgreSQL, monorepo) for Pakistani schools. Each school is a tenant with its own portal, branding and logins. Everything is add-on based: our Super Admin console controls which services each school gets, and every new feature ships behind a flag (off → pilot school → all schools).
 
-## Read before every task
-1. **[RULES.md](RULES.md)**: locked decisions. Never violate or "improve" them without the owner's explicit approval. If a task conflicts with a rule, stop and ask.
-2. **[PLAN.md](PLAN.md)**: phases, milestones, repo layout, definition of done.
-3. **[PROGRESS.md](PROGRESS.md)**: where we are and what is next.
-4. The design doc for the area you touch:
+## What to read (read only what the task needs; tokens are limited)
+1. **[PROGRESS.md](PROGRESS.md)** "Current status": every session.
+2. **[RULES.md](RULES.md)**: locked decisions. Read before changing code or design; for a review, read only the sections it names. Never violate or "improve" them without the owner's explicit approval. If a task conflicts with a rule, stop and ask.
+3. **[PLAN.md](PLAN.md)**: only when planning a milestone or checking the definition of done.
+4. Handoff `docs/handoffs/<task>.md`: the header + the sections your step needs (find them with grep for `^## `), not the whole file unless you are QA.
+5. A design doc only when the task touches its area, and only the relevant sections:
    - DB / tenancy / fees / audit → `docs/DB-ARCHITECTURE.md`
    - Attendance → `docs/ATTENDANCE.md`
    - Parent app → `docs/PARENT-PORTAL.md`
@@ -55,6 +56,8 @@ main session (lead) → fss-backend → fss-frontend → fss-pwa-mobile → fss-
 ```
 - The **main session is the lead/orchestrator**. It splits the milestone into slices, runs each agent in order and passes the handoff file. Subagents don't call each other directly; they **communicate through the handoff file** `docs/handoffs/<task>.md` (template: `docs/handoffs/_TEMPLATE.md`). Each agent reads it first and appends its own section.
 - A **SEND BACK** or **BLOCK** verdict returns the slice to the named agent; after the fix, the later checks run again.
+- **Pipeline lite** (owner decision 2026-12-22): docs-only changes need no agents. A small fix (one area, no new table/endpoint/auth/permission/money change) goes to the owning agent → fss-qa. Skip fss-pwa-mobile when no screen changed. Never skip fss-security when auth, permissions, tenancy, money, uploads or a new table/endpoint is touched.
+- **Handoff size:** each agent's section is ≤ 40 lines: verdict, files changed, findings, how to test. No pasted logs or full test output (give command + pass/fail counts). Screenshots go in `docs/handoffs/screenshots/<task>/`, linked, not described at length.
 - The owner only receives a slice after QA says **READY FOR OWNER**. The lead then updates PROGRESS.md and commits on the milestone branch.
 - Phase 0A (UI prototype): backend is skipped; pipeline is frontend → pwa-mobile → qa.
 

@@ -88,3 +88,7 @@ Data: control DB tables `tenants`, `tenant_domains`, `tenant_branding`, `plans`,
 1. Daily full backup + continuous WAL archiving (point-in-time restore), copied off-server; restore tested every quarter.
 2. School secrets (WhatsApp/JazzCash keys) are stored encrypted; never returned to the browser.
 3. Don't copy the reference portal's UI, branding or code: features only.
+
+## R10. Way of working (decided 2026-12-22)
+1. Save tokens: agents read only what the task needs; handoff sections stay short; subagents run on Sonnet, security review on the main model.
+2. Pipeline lite for small changes, as in AGENTS.md. Security review is never skipped for auth, permissions, tenancy, money, uploads or new tables/endpoints.

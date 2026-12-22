@@ -9,6 +9,8 @@
 
 Each agent appends its section below. Don't delete earlier sections. If you send work back, add a new dated section instead of editing an old one.
 
+**Keep it short (later agents read this file):** ≤ 40 lines per section; start with the verdict; bullets, not prose; file paths instead of code snippets; command + pass/fail counts instead of pasted output.
+
 ## Backend
 <what changed · endpoints · tables · permissions · how to test · notes for frontend/security · known gaps>
 

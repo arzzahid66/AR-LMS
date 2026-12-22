@@ -3,7 +3,8 @@
 @AGENTS.md
 
 ## Claude Code specifics
-- Start every session by reading RULES.md, PLAN.md and PROGRESS.md (imported via AGENTS.md instructions); state the current phase/milestone before starting work.
+- Start every session by reading PROGRESS.md "Current status" (RULES.md / PLAN.md only when the task needs them, see AGENTS.md "What to read"); state the current phase/milestone before starting work.
+- Save tokens: don't re-read files already in context; grep/read only the needed part of big files; subagent prompts give the handoff path + the exact step, not repeated background.
 - Before writing code for a milestone, propose a short task list and confirm scope with the owner when anything is ambiguous.
 - Prefer small, reviewable changes per vertical slice; run tests before saying a task is done, and report failures honestly.
 - End each session by updating PROGRESS.md.
