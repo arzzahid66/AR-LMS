@@ -30,5 +30,7 @@ export default defineConfig({
     url: `http://localhost:${PORT}/login`,
     reuseExistingServer: false,
     timeout: 240_000,
+    // Always mock mode, even if API_URL is exported in the shell (API mode: playwright.api.config.ts).
+    env: { API_URL: "" },
   },
 });

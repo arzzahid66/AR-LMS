@@ -8,7 +8,7 @@ export
 COMPOSE := docker compose -f infra/docker-compose.yml $(if $(wildcard .env),--env-file .env)
 API := cd apps/api && uv run
 
-.PHONY: dev down migrate seed test test-api test-web lint lint-api lint-web e2e
+.PHONY: dev down migrate seed openapi gen-client test test-api test-web lint lint-api lint-web e2e
 
 dev: ## Start postgres, pgbouncer, redis and the api (http://127.0.0.1:8000/health)
 	$(COMPOSE) up -d --build --wait
@@ -21,6 +21,12 @@ migrate: ## Alembic upgrade head as the owner role (MIGRATION_DATABASE_URL)
 
 seed: ## Dev-only demo schools (al-noor.localhost, city-grammar.localhost) as the owner role
 	$(API) python scripts/seed_dev.py
+
+openapi: ## Export the API schema to packages/api-client/openapi.json (no DB needed)
+	$(API) python -m app.openapi_export ../../packages/api-client/openapi.json
+
+gen-client: openapi ## Export the API schema and regenerate the TS client (packages/api-client/src/schema.d.ts)
+	pnpm --filter @fss/api-client generate
 
 test: test-api test-web
 
@@ -40,6 +46,7 @@ lint-api:
 lint-web:
 	pnpm --filter web lint
 	pnpm --filter web typecheck
+	pnpm --filter @fss/api-client check
 
 e2e:
 	pnpm --filter web e2e

@@ -1,0 +1,21 @@
+import { defineConfig, devices } from "@playwright/test";
+
+// API mode: the web shell reads the school from the real API (dev stack). Not part of `pnpm e2e`.
+// Needs: `make dev && make migrate && make seed` with the dev env exported (see docs/handoffs/0b-api-client.md).
+// Run: `pnpm --filter web e2e:api` (builds, then starts next on :3200 with API_URL + FSS_DEV_TENANT_HEADER=1 + FSS_ENV=local).
+const PORT = 3200;
+
+export default defineConfig({
+  testDir: "./e2e-api",
+  workers: 1,
+  retries: 0,
+  reporter: [["list"]],
+  use: { baseURL: `http://localhost:${PORT}`, ...devices["Desktop Chrome"], viewport: { width: 360, height: 800 } },
+  webServer: {
+    command: `pnpm build && pnpm start -p ${PORT}`,
+    url: `http://localhost:${PORT}/login`, // 200 even when the API is down (error page)
+    reuseExistingServer: false,
+    timeout: 240_000,
+    env: { API_URL: process.env.API_URL ?? "http://127.0.0.1:8000", FSS_DEV_TENANT_HEADER: "1", FSS_ENV: "local" },
+  },
+});

@@ -9,6 +9,12 @@ export const en = {
   "app.notFoundBody": "This page does not exist or is not switched on for your school.",
   "app.goHome": "Go to start",
   "app.poweredBy": "Powered by {name}",
+  "tenantStatus.not_found.title": "School not found",
+  "tenantStatus.not_found.body": "We could not find a school at this address. Please check the link from your school.",
+  "tenantStatus.suspended.title": "School portal paused",
+  "tenantStatus.suspended.body": "This school's portal is not available right now. Please contact the school office.",
+  "tenantStatus.unavailable.title": "We can't reach the school's server",
+  "tenantStatus.unavailable.body": "Please try again in a minute. If it keeps happening, contact your school office.",
 
   "login.title": "Sign in",
   "login.prototypeNotice": "Prototype with sample data. No real accounts or passwords.",

@@ -6,14 +6,13 @@ import { signOut } from "@/lib/auth-actions";
 import { getT } from "@/lib/i18n";
 import { navFor } from "@/lib/nav";
 import type { Role } from "@/lib/roles";
-import { enabledModules } from "@/lib/tenant";
-import type { TenantContext } from "@/mocks/tenants";
+import { enabledModules, type ShellTenant } from "@/lib/tenant";
 
 // Platform console uses neutral colours, never a school's brand.
 const NEUTRAL_THEME = { "--primary": "#171717", "--primary-foreground": "#ffffff" } as CSSProperties;
 
 /** Header + role menu (sidebar on desktop, scrollable row on phones). `school` null = platform console. */
-export function AppShell({ role, school, children }: { role: Role; school: TenantContext | null; children: ReactNode }) {
+export function AppShell({ role, school, children }: { role: Role; school: ShellTenant | null; children: ReactNode }) {
   const t = getT();
   const items = navFor(role, school ? enabledModules(school) : []).map((item) => ({
     href: item.href,
@@ -24,7 +23,7 @@ export function AppShell({ role, school, children }: { role: Role; school: Tenan
   return (
     <div className="flex min-h-dvh flex-col" style={school ? undefined : NEUTRAL_THEME}>
       <header className="flex h-14 items-center gap-3 bg-primary px-4 text-primary-foreground">
-        {school ? (
+        {school?.branding.logo_url ? (
           // eslint-disable-next-line @next/next/no-img-element -- small school logo from branding
           <img src={school.branding.logo_url} alt="" width={32} height={32} className="size-8 shrink-0 rounded-md" />
         ) : null}

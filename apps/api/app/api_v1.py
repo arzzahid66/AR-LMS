@@ -12,12 +12,18 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from app.core.flags import enabled_flags
+from app.core.schemas import TENANT_ERRORS, ApiError
 from app.core.tenancy import CurrentTenantDB
+from app.modules import REGISTRY
 
-router = APIRouter(prefix="/api/v1", tags=["core"])
+router = APIRouter(prefix="/api/v1", tags=["core"], responses=TENANT_ERRORS)
+
+# Only modules the code can serve are announced to the shell (QA Q1): a stray or mistyped
+# tenant_modules row must not show a menu item whose API is 404.
+REGISTERED_MODULE_KEYS = sorted(m.key for m in REGISTRY)
 
 
-class PublicTenantOut(BaseModel):
+class PublicTenant(BaseModel):
     """Pre-login shell context. Deliberately excludes status, plan limits and ids (T6)."""
 
     name: str
@@ -26,11 +32,11 @@ class PublicTenantOut(BaseModel):
     primary_color: str | None
     primary_foreground_color: str | None
     show_powered_by: bool
-    modules: list[str]  # enabled module keys only
+    modules: list[str]  # enabled module keys that exist in the code registry
     feature_flags: list[str]  # flag keys on for this school (no stages, no pilot lists)
 
 
-class BranchOut(BaseModel):
+class Branch(BaseModel):
     id: UUID
     tenant_id: UUID
     name: str
@@ -38,13 +44,13 @@ class BranchOut(BaseModel):
     is_main: bool
 
 
-class BranchIn(BaseModel):
+class BranchCreate(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     address: str | None = Field(default=None, max_length=500)
 
 
-@router.get("/tenant")
-async def get_tenant(db: CurrentTenantDB) -> PublicTenantOut:
+@router.get("/tenant", operation_id="getTenant")
+async def get_tenant(db: CurrentTenantDB) -> PublicTenant:
     """Public school context for the web shell (pre-login): branding, enabled module keys
     and enabled feature-flag keys."""
     s = db.session
@@ -60,16 +66,20 @@ async def get_tenant(db: CurrentTenantDB) -> PublicTenantOut:
     ).one()
     modules = (
         await s.execute(
-            text("SELECT module_key FROM tenant_modules WHERE enabled ORDER BY module_key")
+            text(
+                "SELECT module_key FROM tenant_modules"
+                " WHERE enabled AND module_key = ANY(:keys) ORDER BY module_key"
+            ),
+            {"keys": REGISTERED_MODULE_KEYS},
         )
     ).scalars()
-    return PublicTenantOut(
+    return PublicTenant(
         **row._asdict(), modules=list(modules), feature_flags=await enabled_flags(s)
     )
 
 
-@router.get("/branches")
-async def list_branches(db: CurrentTenantDB) -> list[BranchOut]:
+@router.get("/branches", operation_id="listBranches")
+async def list_branches(db: CurrentTenantDB) -> list[Branch]:
     rows = (
         await db.session.execute(
             text(
@@ -78,11 +88,16 @@ async def list_branches(db: CurrentTenantDB) -> list[BranchOut]:
             )
         )
     ).all()
-    return [BranchOut.model_validate(r._asdict()) for r in rows]
+    return [Branch.model_validate(r._asdict()) for r in rows]
 
 
-@router.post("/branches", status_code=201)
-async def create_branch(body: BranchIn, db: CurrentTenantDB) -> BranchOut:
+@router.post(
+    "/branches",
+    status_code=201,
+    operation_id="createBranch",
+    responses={401: {"model": ApiError, "description": "No acting user (auth comes in M1)"}},
+)
+async def create_branch(body: BranchCreate, db: CurrentTenantDB) -> Branch:
     # No permission model until M1; writes need an acting user (dev user in dev mode).
     if db.user_id is None:
         raise HTTPException(status_code=401, detail="authentication required")
@@ -95,4 +110,4 @@ async def create_branch(body: BranchIn, db: CurrentTenantDB) -> BranchOut:
             {"name": body.name, "address": body.address},
         )
     ).one()
-    return BranchOut.model_validate(row._asdict())
+    return Branch.model_validate(row._asdict())

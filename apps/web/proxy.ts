@@ -15,11 +15,17 @@ export function proxy(request: NextRequest) {
   const url = request.nextUrl.clone();
   url.searchParams.delete("school");
   const response = NextResponse.redirect(url);
-  if (findTenant(slug) && request.cookies.get(SCHOOL_COOKIE)?.value !== slug) {
+  if (isSchoolSlug(slug) && request.cookies.get(SCHOOL_COOKIE)?.value !== slug) {
     response.cookies.set(SCHOOL_COOKIE, slug, { path: "/", sameSite: "lax", maxAge: 60 * 60 * 24 * 365 });
     response.cookies.delete(ROLE_COOKIE);
   }
   return response;
+}
+
+// Mock mode: only the mock schools. API mode: any well-formed slug; the API decides (unknown → not-found page).
+function isSchoolSlug(slug: string): boolean {
+  if (!process.env.API_URL) return Boolean(findTenant(slug));
+  return /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(slug);
 }
 
 function isPrefetch(request: NextRequest): boolean {

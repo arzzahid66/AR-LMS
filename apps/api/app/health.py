@@ -7,18 +7,23 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_session
+from app.core.schemas import ApiError
 
 router = APIRouter(prefix="/health", tags=["health"])
 
 DB_CHECK_TIMEOUT_SECONDS = 3
 
 
-@router.get("")
+@router.get("", operation_id="health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@router.get("/db")
+@router.get(
+    "/db",
+    operation_id="healthDb",
+    responses={503: {"model": ApiError, "description": "Database unavailable"}},
+)
 async def health_db(session: Annotated[AsyncSession, Depends(get_session)]) -> dict[str, str]:
     try:
         # PgBouncer accepts the connection even when Postgres is down; don't wait for its queue.

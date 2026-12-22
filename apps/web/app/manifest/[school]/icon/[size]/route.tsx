@@ -1,5 +1,5 @@
 import { ImageResponse } from "next/og";
-import { findTenant } from "@/lib/tenant";
+import { resolveTenant } from "@/lib/tenant";
 
 // PNG app icons for install (Android needs 192/512 PNG + maskable; iOS home screen needs a PNG).
 // Full-bleed school colour with initials kept inside the maskable safe zone.
@@ -17,11 +17,12 @@ function initials(shortName: string): string {
 
 export async function GET(_request: Request, { params }: { params: Promise<{ school: string; size: string }> }) {
   const { school, size: sizeParam } = await params;
-  const ctx = findTenant(school);
   const size = Number(sizeParam);
-  if (!ctx || !SIZES.has(size)) return new Response("Not found", { status: 404 });
+  if (!SIZES.has(size)) return new Response("Not found", { status: 404 });
+  const result = await resolveTenant(school); // same tenant source as the shell (API or mocks)
+  if (result.kind !== "ok") return new Response(result.kind, { status: result.kind === "unavailable" ? 503 : 404 });
 
-  const { branding } = ctx;
+  const { branding } = result.school;
   return new ImageResponse(
     (
       <div

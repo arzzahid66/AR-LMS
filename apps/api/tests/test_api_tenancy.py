@@ -6,7 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.config import get_settings
-from tests.conftest import School, set_context
+from tests.conftest import TEST_USER_ID, School, set_context
 
 pytestmark = pytest.mark.anyio
 
@@ -143,3 +143,22 @@ async def test_create_branch_validates(
     a, _ = two_schools
     resp = await client.post("/api/v1/branches", headers={"Host": a.host}, json={"name": ""})
     assert resp.status_code == 422
+
+
+async def test_tenant_lists_only_registered_modules(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    """QA Q1: an enabled tenant_modules row with no module in the code is not announced."""
+    a, _ = two_schools
+    async with owner_engine.begin() as conn:
+        await set_context(conn, a.id, TEST_USER_ID)
+        await conn.execute(
+            text(
+                "INSERT INTO tenant_modules (tenant_id, module_key, enabled)"
+                " VALUES (:t, 'transport', true)"
+            ),
+            {"t": a.id},
+        )
+    resp = await client.get("/api/v1/tenant", headers={"Host": a.host})
+    assert resp.json()["modules"] == ["students"]
+    assert (await client.get("/api/v1/transport", headers={"Host": a.host})).status_code == 404

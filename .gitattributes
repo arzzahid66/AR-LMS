@@ -1,2 +1,5 @@
 # Shell scripts run inside Linux containers; keep LF even with core.autocrlf=true.
 *.sh text eol=lf
+# Generated API client: compared byte-for-byte by `make openapi` tests and `pnpm --filter @fss/api-client check`.
+packages/api-client/openapi.json text eol=lf
+packages/api-client/src/schema.d.ts text eol=lf

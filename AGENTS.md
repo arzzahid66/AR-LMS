@@ -79,8 +79,10 @@ Run from the repo root (Git Bash on Windows needs GNU make, e.g. `winget install
 | `make down` | Stop the stack (database volume is kept) |
 | `make migrate` | Alembic `upgrade head` as the owner role (`MIGRATION_DATABASE_URL`) |
 | `make seed` | Dev-only demo schools `al-noor` / `city-grammar` (hosts `<slug>.localhost`), idempotent |
+| `make openapi` | Export the API schema to `packages/api-client/openapi.json` (no DB needed; a test fails if it is stale) |
+| `make gen-client` | `make openapi` + regenerate the TS client `packages/api-client/src/schema.d.ts` (`make lint` fails if it is stale) |
 | `make test` | API pytest (needs `make dev` + `make migrate`) and web unit tests |
-| `make lint` | ruff, ruff format check, mypy (strict), eslint, tsc |
+| `make lint` | ruff, ruff format check, mypy (strict), eslint, tsc, generated TS client up to date |
 | `make e2e` | Web Playwright tests |
 
 Planned: `make gen-client` (OpenAPI → `packages/api-client`).
