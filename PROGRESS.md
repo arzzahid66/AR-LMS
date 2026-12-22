@@ -8,7 +8,7 @@ Format per entry: date · phase/milestone · what changed · decisions · next s
 
 ## Current status
 - **Phase:** 0B (backend foundation): in progress. 0A approved by owner 2026-12-22
-- **Next step:** 0B slice 3 `0b-modules-flags` (module registry + per-school module guard + feature flags)
+- **Next step:** 0B slice 4 `0b-api-client` (OpenAPI → `packages/api-client`, web shell reads tenant/branding/modules from the API)
 - **Blocked on owner:** create `.env.example` at repo root (template in `docs/handoffs/0b-api-skeleton.md`; agents are not allowed to write `.env*` files)
 - **Blocked on owner:** nothing for Phase 0A. Name/domain can come later. See [docs/KICKOFF-CHECKLIST.md](docs/KICKOFF-CHECKLIST.md) for later inputs.
 
@@ -27,6 +27,11 @@ Format per entry: date · phase/milestone · what changed · decisions · next s
 ---
 
 ## Log
+
+### 2026-12-22: Phase 0B slice 3, modules + feature flags (`0b-modules-flags`)
+- Module registry with router-level `require_module` guard (generic 403, data kept); placeholder module endpoints for students/attendance/fees/announcements; `feature_flags` + `feature_flag_tenants` with `enabled_feature_flags()` (no cross-school pilot exposure); `/tenant` returns enabled flag keys
+- Pipeline: fss-backend → fss-security PASS → fss-qa **READY FOR OWNER** (api 60 tests, web 43, e2e 89)
+- Later: `/tenant` should list only module keys that exist in the code registry (QA Q1); platform audit log for module/flag changes (M1)
 
 ### 2026-12-22: Phase 0B slice 2, tenancy + RLS + audit (`0b-tenancy`)
 - Control tables, sample tenant table `branches`, RLS enable+force with `tenant_isolation` (empty context → no rows), `resolve_tenant` SECURITY DEFINER host lookup, transaction-scoped tenant context, audit columns + append-only `audit_log` via SECURITY DEFINER trigger, `tenant_table()` migration helper, dev seed, `/api/v1/tenant` (public branding + enabled modules) and `/api/v1/branches`
