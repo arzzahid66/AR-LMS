@@ -8,7 +8,7 @@ Format per entry: date · phase/milestone · what changed · decisions · next s
 
 ## Current status
 - **Phase:** 0B (backend foundation): in progress. 0A approved by owner 2026-12-22
-- **Next step:** 0B slice 2 `0b-tenancy` (control tables, RLS, DB roles grants, tenant middleware, audit triggers, leak test)
+- **Next step:** 0B slice 3 `0b-modules-flags` (module registry + per-school module guard + feature flags)
 - **Blocked on owner:** create `.env.example` at repo root (template in `docs/handoffs/0b-api-skeleton.md`; agents are not allowed to write `.env*` files)
 - **Blocked on owner:** nothing for Phase 0A. Name/domain can come later. See [docs/KICKOFF-CHECKLIST.md](docs/KICKOFF-CHECKLIST.md) for later inputs.
 
@@ -27,6 +27,14 @@ Format per entry: date · phase/milestone · what changed · decisions · next s
 ---
 
 ## Log
+
+### 2026-12-22: Phase 0B slice 2, tenancy + RLS + audit (`0b-tenancy`)
+- Control tables, sample tenant table `branches`, RLS enable+force with `tenant_isolation` (empty context → no rows), `resolve_tenant` SECURITY DEFINER host lookup, transaction-scoped tenant context, audit columns + append-only `audit_log` via SECURITY DEFINER trigger, `tenant_table()` migration helper, dev seed, `/api/v1/tenant` (public branding + enabled modules) and `/api/v1/branches`
+- Leak/catalog tests guard every future table (RLS, no views, no extra policies, unique indexes start with tenant_id); static guard on `set_config`; DEV_MODE refuses to start outside `APP_ENV=local`
+- Pipeline: fss-backend → fss-security PASS (T2–T6 fixed before QA, rechecked PASS) → fss-qa **READY FOR OWNER** (api 49 tests, web 43, e2e 89)
+- **Must-do before any non-local deploy (T1):** auth by default on school-data endpoints (M1)
+- Owner decision later: whether/how schools may read audit history (History tab); now `fss_app` has no access to `audit_log`
+- ERD checked: no change needed at its level of detail
 
 ### 2026-12-22: Phase 0B slice 1, API skeleton (`0b-api-skeleton`)
 - `apps/api` (FastAPI, Python 3.12 via uv, SQLAlchemy async, Alembic baseline), `/health` + `/health/db`; roles `fss_owner` (migrations) / `fss_app` (no superuser/BYPASSRLS, no default grants); Docker stack (Postgres 16 on host port 5433, PgBouncer transaction mode, Redis, API); Makefile; GitHub Actions CI
