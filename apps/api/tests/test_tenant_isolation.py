@@ -377,8 +377,12 @@ async def test_functions_not_executable_by_public(app_engine: AsyncEngine) -> No
         assert not r.public_exec, f"{r.proname} is executable by PUBLIC"
         assert any(c.startswith("search_path=") for c in r.proconfig or []), r.proname
         if r.prosecdef:
-            assert r.proname in {"resolve_tenant", "audit_log_row"}, (
+            assert r.proname in {"resolve_tenant", "audit_log_row", "enabled_feature_flags"}, (
                 f"unexpected SECURITY DEFINER {r.proname}"
             )
             assert r.owner == "fss_owner", f"{r.proname} owned by {r.owner}"
-    assert {n for n, r in by_name.items() if r.app_exec} == {"uuidv7", "resolve_tenant"}
+    assert {n for n, r in by_name.items() if r.app_exec} == {
+        "uuidv7",
+        "resolve_tenant",
+        "enabled_feature_flags",
+    }

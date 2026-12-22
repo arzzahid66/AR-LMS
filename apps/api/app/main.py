@@ -8,6 +8,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app import api_v1, health
 from app.core.config import get_settings
 from app.core.db import create_engine
+from app.core.modules import mount_modules
+from app.modules import REGISTRY
 
 logger = logging.getLogger("app")
 
@@ -27,3 +29,4 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="FSS LMS API", version="0.0.0", lifespan=lifespan)
 app.include_router(health.router)
 app.include_router(api_v1.router)
+mount_modules(app, REGISTRY)

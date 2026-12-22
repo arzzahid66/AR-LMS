@@ -17,6 +17,12 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 SEED_USER_ID = "00000000-0000-7000-8000-00000000d001"  # same as Settings.dev_user_id
 
+# Sample feature flags (global). New flags start "off" (RULES R9.4).
+FLAGS = [
+    ("attendance_qr", "off", "QR / ID-card attendance (sample flag, off for everyone)"),
+    ("dashboard_v2", "pilot", "New admin dashboard (sample flag, pilot: al-noor)"),
+]
+
 SCHOOLS: list[dict[str, Any]] = [
     {
         "id": "6b1d2c1e-0000-4000-8000-000000000001",
@@ -30,6 +36,7 @@ SCHOOLS: list[dict[str, Any]] = [
             ("fees", True, {}),
             ("announcements", False, {}),
         ],
+        "pilot_flags": ["dashboard_v2"],
         "branches": [
             ("6b1d2c1e-0000-4000-8000-0000000001b1", "Main Campus", "Model Town, Lahore", True),
             ("6b1d2c1e-0000-4000-8000-0000000001b2", "Girls Campus", "Johar Town, Lahore", False),
@@ -53,6 +60,7 @@ SCHOOLS: list[dict[str, Any]] = [
             ("fees", False, {}),
             ("announcements", True, {}),
         ],
+        "pilot_flags": [],
         "branches": [
             (
                 "6b1d2c1e-0000-4000-8000-0000000002b1",
@@ -72,6 +80,18 @@ async def main() -> None:
         raise SystemExit("MIGRATION_DATABASE_URL is not set (owner role connection)")
     engine = create_async_engine(url)
     try:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("SELECT set_config('app.user_id', :uid, true)"), {"uid": SEED_USER_ID}
+            )
+            for key, stage, description in FLAGS:
+                await conn.execute(
+                    text(
+                        "INSERT INTO feature_flags (key, stage, description)"
+                        " VALUES (:key, :stage, :description) ON CONFLICT DO NOTHING"
+                    ),
+                    {"key": key, "stage": stage, "description": description},
+                )
         for school in SCHOOLS:
             async with engine.begin() as conn:
                 await conn.execute(
@@ -140,6 +160,14 @@ async def main() -> None:
                             "address": address,
                             "is_main": is_main,
                         },
+                    )
+                for flag_key in school["pilot_flags"]:
+                    await conn.execute(
+                        text(
+                            "INSERT INTO feature_flag_tenants (tenant_id, flag_key)"
+                            " VALUES (:tid, :key) ON CONFLICT DO NOTHING"
+                        ),
+                        {"tid": school["id"], "key": flag_key},
                     )
             print(f"seeded {school['slug']} ({school['slug']}.localhost)")
     finally:

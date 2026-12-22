@@ -29,7 +29,10 @@ async def test_tenant_context_by_host(
     assert resp.status_code == 200
     # Pre-login shape (T6): branding + enabled module keys; no status, limits or ids.
     # Only enabled modules ('fees' is off for test schools).
-    assert resp.json() == {
+    body = resp.json()
+    flags = body.pop("feature_flags")
+    assert isinstance(flags, list) and "dashboard_v2" not in flags  # al-noor's pilot only
+    assert body == {
         "name": f"School {a.slug}",
         "short_name": a.slug,
         "logo_url": None,

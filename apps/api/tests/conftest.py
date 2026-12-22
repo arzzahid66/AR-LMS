@@ -111,7 +111,13 @@ async def _create_school(owner: AsyncEngine, status: str) -> School:
 async def _drop_school(owner: AsyncEngine, school: School) -> None:
     async with owner.begin() as conn:
         await set_context(conn, school.id, TEST_USER_ID)
-        for table in ("branches", "tenant_modules", "tenant_branding", "tenant_domains"):
+        for table in (
+            "branches",
+            "tenant_modules",
+            "tenant_branding",
+            "tenant_domains",
+            "feature_flag_tenants",
+        ):
             await conn.execute(text(f"DELETE FROM {table}"))  # noqa: S608 (fixed names)
         await conn.execute(text("DELETE FROM tenants"))
         await conn.execute(text("DELETE FROM audit_log"))

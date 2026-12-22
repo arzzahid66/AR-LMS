@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from app.core.flags import enabled_flags
 from app.core.tenancy import CurrentTenantDB
 
 router = APIRouter(prefix="/api/v1", tags=["core"])
@@ -26,6 +27,7 @@ class PublicTenantOut(BaseModel):
     primary_foreground_color: str | None
     show_powered_by: bool
     modules: list[str]  # enabled module keys only
+    feature_flags: list[str]  # flag keys on for this school (no stages, no pilot lists)
 
 
 class BranchOut(BaseModel):
@@ -43,7 +45,8 @@ class BranchIn(BaseModel):
 
 @router.get("/tenant")
 async def get_tenant(db: CurrentTenantDB) -> PublicTenantOut:
-    """Public school context for the web shell (pre-login): branding + enabled module keys."""
+    """Public school context for the web shell (pre-login): branding, enabled module keys
+    and enabled feature-flag keys."""
     s = db.session
     row = (
         await s.execute(
@@ -60,7 +63,9 @@ async def get_tenant(db: CurrentTenantDB) -> PublicTenantOut:
             text("SELECT module_key FROM tenant_modules WHERE enabled ORDER BY module_key")
         )
     ).scalars()
-    return PublicTenantOut(**row._asdict(), modules=list(modules))
+    return PublicTenantOut(
+        **row._asdict(), modules=list(modules), feature_flags=await enabled_flags(s)
+    )
 
 
 @router.get("/branches")
