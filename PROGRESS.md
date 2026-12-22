@@ -7,8 +7,8 @@ Format per entry: date · phase/milestone · what changed · decisions · next s
 ---
 
 ## Current status
-- **Phase:** 0 (Foundation + clickable UI): not started
-- **Next step:** Phase 0A: monorepo skeleton + Next.js app shell + clickable prototype screens
+- **Phase:** 0A (clickable UI prototype): in progress, slice 1 of 4 done
+- **Next step:** Phase 0A slice 2 (`0a-platform`): super admin schools list + school detail with module toggles
 - **Blocked on owner:** nothing for Phase 0A. Name/domain can come later. See [docs/KICKOFF-CHECKLIST.md](docs/KICKOFF-CHECKLIST.md) for later inputs.
 
 ## Phase checklist
@@ -26,6 +26,13 @@ Format per entry: date · phase/milestone · what changed · decisions · next s
 ---
 
 ## Log
+
+### 2026-12-22: Phase 0A slice 1, app shell (`0a-shell`)
+- Built `apps/web` (Next.js 16 + TS + Tailwind v4) in a pnpm monorepo: two mock schools with their own branding and modules, mock login per role, role menus that hide modules that are off, per-school PWA manifest + icons, 360px layout, i18n skeleton, `formatRupees` paisa helper
+- Pipeline: fss-frontend → fss-pwa-mobile (2 send-backs: prefetch switched school; switcher showed stale school; both fixed) → fss-qa **READY FOR OWNER** (unit 9/9, e2e 28/28 on production build)
+- Handoff: `docs/handoffs/0a-shell.md`. Commit `f8250e7` on `feature/phase-0a-prototype`
+- Open for owner: product name (now `FSS LMS` placeholder in `apps/web/lib/platform.ts`, used only for "Powered by")
+- **Next:** slice 2 `0a-platform`
 
 ### 2026-12-22: Planning & design (no code yet)
 - Reviewed a competitor school portal (admin side, read-only): 20 modules, ~80 pages → `docs/reference-portal-feature-analysis.md`
