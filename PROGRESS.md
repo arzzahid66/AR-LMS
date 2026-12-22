@@ -7,8 +7,8 @@ Format per entry: date · phase/milestone · what changed · decisions · next s
 ---
 
 ## Current status
-- **Phase:** 0A (clickable UI prototype): in progress, slices 1–2 of 4 done
-- **Next step:** Phase 0A slice 3 (`0a-admin`): admin dashboard, students + 4-step registration, fee challan + counter collection
+- **Phase:** 0A (clickable UI prototype): in progress, slices 1–3 of 4 done
+- **Next step:** Phase 0A slice 4 (`0a-teacher-parent`): teacher mark attendance (phone) + parent home
 - **Blocked on owner:** nothing for Phase 0A. Name/domain can come later. See [docs/KICKOFF-CHECKLIST.md](docs/KICKOFF-CHECKLIST.md) for later inputs.
 
 ## Phase checklist
@@ -26,6 +26,13 @@ Format per entry: date · phase/milestone · what changed · decisions · next s
 ---
 
 ## Log
+
+### 2026-12-22: Phase 0A slice 3, school admin (`0a-admin`)
+- Dashboard (KPIs per module/role), students list/detail + 4-step registration (zod, per-school duplicate admission no.), fees: challans, generate, counter collection (partial, oldest first), reversal-only corrections; fee math in `lib/fees.ts`
+- Pipeline: fss-frontend → fss-pwa-mobile (1 send-back: CNIC/Form-B dashes on iPhone keypad; 3 CSS/layout fixes) → fss-qa **READY FOR OWNER** (unit 31/31, e2e 70/70)
+- Handoff: `docs/handoffs/0a-admin.md`. Commit `4073638`
+- Open for owner: should accountants be able to register students? (currently yes)
+- Later (non-blocking): focus management for screen readers, family picker for big schools, one open reverse form at a time
 
 ### 2026-12-22: Phase 0A slice 2, Super Admin console (`0a-platform`)
 - `/platform` summary, schools list (search, cards/table), school detail (branding preview, module switches with limits, suspend/reactivate), feature flags (off/pilot/general/retired + pilot schools); mock client state only
