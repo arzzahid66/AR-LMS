@@ -29,7 +29,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC"]
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
-files = ["app", "migrations", "tests"]
+files = ["app", "migrations", "scripts", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

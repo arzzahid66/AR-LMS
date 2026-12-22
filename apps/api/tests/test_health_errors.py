@@ -38,3 +38,28 @@ async def test_health_db_unavailable_is_generic(
     assert resp.json() == {"detail": "database unavailable"}
     for leak in ("fss_app", "pgbouncer", "6432", "secret"):
         assert leak not in resp.text
+
+
+async def test_health_db_times_out_fast(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """QA Q1: Postgres down behind a live PgBouncer must not hang the health check."""
+    import asyncio
+
+    from app import health
+
+    class HangingSession:
+        async def execute(self, *_args: Any, **_kwargs: Any) -> None:
+            await asyncio.sleep(10)
+
+    async def hanging_session() -> AsyncIterator[HangingSession]:
+        yield HangingSession()
+
+    monkeypatch.setattr(health, "DB_CHECK_TIMEOUT_SECONDS", 0.05)
+    app.dependency_overrides[get_session] = hanging_session
+    try:
+        resp = await client.get("/health/db")
+    finally:
+        app.dependency_overrides.clear()
+    assert resp.status_code == 503
+    assert resp.json() == {"detail": "database unavailable"}

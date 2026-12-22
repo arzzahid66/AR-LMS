@@ -1,3 +1,4 @@
+import asyncio
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -9,6 +10,8 @@ from app.core.db import get_session
 
 router = APIRouter(prefix="/health", tags=["health"])
 
+DB_CHECK_TIMEOUT_SECONDS = 3
+
 
 @router.get("")
 async def health() -> dict[str, str]:
@@ -18,8 +21,10 @@ async def health() -> dict[str, str]:
 @router.get("/db")
 async def health_db(session: Annotated[AsyncSession, Depends(get_session)]) -> dict[str, str]:
     try:
-        await session.execute(text("SELECT 1"))
-    except (SQLAlchemyError, OSError) as exc:
+        # PgBouncer accepts the connection even when Postgres is down; don't wait for its queue.
+        async with asyncio.timeout(DB_CHECK_TIMEOUT_SECONDS):
+            await session.execute(text("SELECT 1"))
+    except (SQLAlchemyError, OSError, TimeoutError) as exc:
         # Don't leak connection details (host, user) to the caller.
         raise HTTPException(status_code=503, detail="database unavailable") from exc
     return {"status": "ok"}

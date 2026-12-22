@@ -1,0 +1,150 @@
+"""Dev-only seed: the two demo schools from apps/web/mocks/tenants.ts. Idempotent.
+
+Runs as the owner role (MIGRATION_DATABASE_URL), because fss_app cannot write control
+tables. Each school is written in its own transaction with its tenant context set, so
+RLS (forced, also for the owner) and the audit triggers apply as usual.
+
+    make seed
+"""
+
+import asyncio
+import json
+import os
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+
+SEED_USER_ID = "00000000-0000-7000-8000-00000000d001"  # same as Settings.dev_user_id
+
+SCHOOLS: list[dict[str, Any]] = [
+    {
+        "id": "6b1d2c1e-0000-4000-8000-000000000001",
+        "slug": "al-noor",
+        "name": "Al-Noor Public School",
+        "status": "active",
+        "branding": ("Al-Noor", "/mock/logos/al-noor.svg", "#15803d", "#ffffff", True),
+        "modules": [
+            ("students", True, {"students_cap": 1500}),
+            ("attendance", True, {}),
+            ("fees", True, {}),
+            ("announcements", False, {}),
+        ],
+        "branches": [
+            ("6b1d2c1e-0000-4000-8000-0000000001b1", "Main Campus", "Model Town, Lahore", True),
+            ("6b1d2c1e-0000-4000-8000-0000000001b2", "Girls Campus", "Johar Town, Lahore", False),
+        ],
+    },
+    {
+        "id": "6b1d2c1e-0000-4000-8000-000000000002",
+        "slug": "city-grammar",
+        "name": "City Grammar School",
+        "status": "trial",
+        "branding": (
+            "City Grammar",
+            "/mock/logos/city-grammar.svg",
+            "#1d4ed8",
+            "#ffffff",
+            False,
+        ),
+        "modules": [
+            ("students", True, {"students_cap": 1000}),
+            ("attendance", True, {}),
+            ("fees", False, {}),
+            ("announcements", True, {}),
+        ],
+        "branches": [
+            (
+                "6b1d2c1e-0000-4000-8000-0000000002b1",
+                "Main Campus",
+                "Satellite Town, Rawalpindi",
+                True,
+            ),
+            ("6b1d2c1e-0000-4000-8000-0000000002b2", "Junior Section", "Saddar, Rawalpindi", False),
+        ],
+    },
+]
+
+
+async def main() -> None:
+    url = os.environ.get("MIGRATION_DATABASE_URL", "")
+    if not url:
+        raise SystemExit("MIGRATION_DATABASE_URL is not set (owner role connection)")
+    engine = create_async_engine(url)
+    try:
+        for school in SCHOOLS:
+            async with engine.begin() as conn:
+                await conn.execute(
+                    text(
+                        "SELECT set_config('app.tenant_id', :tid, true),"
+                        " set_config('app.user_id', :uid, true)"
+                    ),
+                    {"tid": school["id"], "uid": SEED_USER_ID},
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO tenants (id, slug, name, status)"
+                        " VALUES (:id, :slug, :name, :status) ON CONFLICT DO NOTHING"
+                    ),
+                    {k: school[k] for k in ("id", "slug", "name", "status")},
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO tenant_domains (tenant_id, host, is_primary)"
+                        " VALUES (:tid, :host, true) ON CONFLICT DO NOTHING"
+                    ),
+                    {"tid": school["id"], "host": f"{school['slug']}.localhost"},
+                )
+                short, logo, primary, fg, powered = school["branding"]
+                await conn.execute(
+                    text(
+                        "INSERT INTO tenant_branding (tenant_id, short_name, logo_key,"
+                        " primary_color, primary_foreground_color, show_powered_by)"
+                        " VALUES (:tid, :short, :logo, :primary, :fg, :powered)"
+                        " ON CONFLICT DO NOTHING"
+                    ),
+                    {
+                        "tid": school["id"],
+                        "short": short,
+                        "logo": logo,
+                        "primary": primary,
+                        "fg": fg,
+                        "powered": powered,
+                    },
+                )
+                for key, enabled, limits in school["modules"]:
+                    await conn.execute(
+                        text(
+                            "INSERT INTO tenant_modules (tenant_id, module_key, enabled, limits)"
+                            " VALUES (:tid, :key, :enabled, CAST(:limits AS jsonb))"
+                            " ON CONFLICT DO NOTHING"
+                        ),
+                        {
+                            "tid": school["id"],
+                            "key": key,
+                            "enabled": enabled,
+                            "limits": json.dumps(limits),
+                        },
+                    )
+                for branch_id, name, address, is_main in school["branches"]:
+                    await conn.execute(
+                        text(
+                            "INSERT INTO branches (tenant_id, id, name, address, is_main)"
+                            " VALUES (:tid, :id, :name, :address, :is_main)"
+                            " ON CONFLICT DO NOTHING"
+                        ),
+                        {
+                            "tid": school["id"],
+                            "id": branch_id,
+                            "name": name,
+                            "address": address,
+                            "is_main": is_main,
+                        },
+                    )
+            print(f"seeded {school['slug']} ({school['slug']}.localhost)")
+    finally:
+        await engine.dispose()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

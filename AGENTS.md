@@ -78,6 +78,7 @@ Run from the repo root (Git Bash on Windows needs GNU make, e.g. `winget install
 | `make dev` | Start Postgres 16, PgBouncer (transaction mode), Redis and the API (reload) in Docker; API at http://127.0.0.1:8000/health. Web: `pnpm dev` on the host |
 | `make down` | Stop the stack (database volume is kept) |
 | `make migrate` | Alembic `upgrade head` as the owner role (`MIGRATION_DATABASE_URL`) |
+| `make seed` | Dev-only demo schools `al-noor` / `city-grammar` (hosts `<slug>.localhost`), idempotent |
 | `make test` | API pytest (needs `make dev` + `make migrate`) and web unit tests |
 | `make lint` | ruff, ruff format check, mypy (strict), eslint, tsc |
 | `make e2e` | Web Playwright tests |
