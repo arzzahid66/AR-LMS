@@ -7,8 +7,8 @@ Format per entry: date · phase/milestone · what changed · decisions · next s
 ---
 
 ## Current status
-- **Phase:** 0A (clickable UI prototype): in progress, slices 1–3 of 4 done
-- **Next step:** Phase 0A slice 4 (`0a-teacher-parent`): teacher mark attendance (phone) + parent home
+- **Phase:** 0A (clickable UI prototype): all 4 slices built and QA READY FOR OWNER; **waiting for owner review/approval**
+- **Next step:** owner reviews the prototype → PR `feature/phase-0a-prototype` → `main` (owner merges) → Phase 0B backend foundation
 - **Blocked on owner:** nothing for Phase 0A. Name/domain can come later. See [docs/KICKOFF-CHECKLIST.md](docs/KICKOFF-CHECKLIST.md) for later inputs.
 
 ## Phase checklist
@@ -26,6 +26,15 @@ Format per entry: date · phase/milestone · what changed · decisions · next s
 ---
 
 ## Log
+
+### 2026-12-22: Phase 0A slice 4, teacher attendance + parent home (`0a-teacher-parent`)
+- Teacher: today's classes, mark attendance (default Present with confirm, P/A/L, sticky save bar, 5-min undo, correction mode); rules in `lib/attendance.ts`
+- Parent: child switcher, today's attendance, dues, month calendar, read-only fees
+- Per-role data allow-lists (`lib/views.ts`): teacher's browser gets no fee/family data; parent only own family
+- Pipeline: fss-frontend → fss-pwa-mobile PASS (4 fixes: undo in sticky bar, selected-state contrast, calendar a11y) → fss-qa SEND BACK (fee tariff leaked to teacher payload) → fixed → **READY FOR OWNER** (unit 43/43, e2e 89/89, repeat 178/178)
+- Handoff: `docs/handoffs/0a-teacher-parent.md`. Commit `1ccc7a5`
+- Cleanup pending: `apps/web/components/area-home.tsx` is unused (agents cannot delete files in this setup)
+- Known prototype limits: teacher's save doesn't reach the parent view (separate logins, client-only state); chosen child resets on reload
 
 ### 2026-12-22: Phase 0A slice 3, school admin (`0a-admin`)
 - Dashboard (KPIs per module/role), students list/detail + 4-step registration (zod, per-school duplicate admission no.), fees: challans, generate, counter collection (partial, oldest first), reversal-only corrections; fee math in `lib/fees.ts`
