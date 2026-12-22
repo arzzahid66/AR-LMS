@@ -7,8 +7,8 @@ Format per entry: date · phase/milestone · what changed · decisions · next s
 ---
 
 ## Current status
-- **Phase:** 0B (backend foundation): in progress. 0A approved by owner 2026-12-22
-- **Next step:** 0B slice 4 `0b-api-client` (OpenAPI → `packages/api-client`, web shell reads tenant/branding/modules from the API)
+- **Phase:** 0B (backend foundation): slices 1–4 done (QA READY FOR OWNER); slice 5 testing deploy waiting on owner decision. 0A approved by owner 2026-12-22
+- **Next step:** owner decides: (a) testing deploy now (needs Vercel + Neon accounts, plus deploy prerequisites C2, C4, T1) or (b) start M1 (auth, roles, branches, Super Admin v1) and deploy after M1
 - **Blocked on owner:** create `.env.example` at repo root (template in `docs/handoffs/0b-api-skeleton.md`; agents are not allowed to write `.env*` files)
 - **Blocked on owner:** nothing for Phase 0A. Name/domain can come later. See [docs/KICKOFF-CHECKLIST.md](docs/KICKOFF-CHECKLIST.md) for later inputs.
 
@@ -27,6 +27,13 @@ Format per entry: date · phase/milestone · what changed · decisions · next s
 ---
 
 ## Log
+
+### 2026-12-22: Phase 0B slice 4, generated API client + web shell from API (`0b-api-client`)
+- `make openapi` (deterministic, no DB) + stale check; `packages/api-client` (openapi-typescript + openapi-fetch) + `make gen-client` + CI check; `/tenant` lists only registered modules
+- Web `getCurrentTenant` reads the school from the API server-side when `API_URL` is set (mocks otherwise); not-found / suspended / unavailable pages, never another school; X-Tenant only with `FSS_DEV_TENANT_HEADER=1` + `FSS_ENV=local`; logo limited to same-origin paths
+- Pipeline: fss-backend → fss-frontend → fss-pwa-mobile PASS → fss-security PASS (C1, C3 fixed) → fss-qa **READY FOR OWNER** (api 64, web 49, e2e 89, API-mode e2e)
+- Commit `861fc39`
+- **Deploy prerequisites (before any non-local deploy):** T1 auth by default (M1); C2 school from the visited host only (no cookie/picker outside dev) + trusted host forwarding per the recommendation in `docs/handoffs/0b-api-client.md`; C4 close `/docs`, `/redoc`, `/openapi.json` outside local; S1/S2 pin CI actions by SHA + persist-credentials false; S4 narrower Makefile export
 
 ### 2026-12-22: Phase 0B slice 3, modules + feature flags (`0b-modules-flags`)
 - Module registry with router-level `require_module` guard (generic 403, data kept); placeholder module endpoints for students/attendance/fees/announcements; `feature_flags` + `feature_flag_tenants` with `enabled_feature_flags()` (no cross-school pilot exposure); `/tenant` returns enabled flag keys
