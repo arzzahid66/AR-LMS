@@ -7,12 +7,12 @@ Format per entry: date · phase/milestone · what changed · decisions · next s
 ---
 
 ## Current status
-- **Phase:** 0A (clickable UI prototype): all 4 slices built and QA READY FOR OWNER; **waiting for owner review/approval**
-- **Next step:** owner reviews the prototype → PR `feature/phase-0a-prototype` → `main` (owner merges) → Phase 0B backend foundation
+- **Phase:** 0B (backend foundation): in progress. 0A approved by owner 2026-12-22
+- **Next step:** 0B slice 1 `0b-api-skeleton` (apps/api, docker-compose, Alembic, Makefile, CI)
 - **Blocked on owner:** nothing for Phase 0A. Name/domain can come later. See [docs/KICKOFF-CHECKLIST.md](docs/KICKOFF-CHECKLIST.md) for later inputs.
 
 ## Phase checklist
-- [ ] Phase 0A: clickable UI prototype approved by owner
+- [x] Phase 0A: clickable UI prototype approved by owner (2026-12-22)
 - [ ] Phase 0B: backend foundation (tenant middleware, RLS, audit, leak test, CI)
 - [ ] M1: Auth, roles, branches
 - [ ] M2: Academics & people
@@ -26,6 +26,11 @@ Format per entry: date · phase/milestone · what changed · decisions · next s
 ---
 
 ## Log
+
+### 2026-12-22: Owner approved Phase 0A; start Phase 0B
+- Owner: "theek hai, done"; UI/design polish can happen later when screens are wired to the real API (M1–M5)
+- 0A PR to `main` not opened yet (push needs owner go-ahead). `feature/phase-0b-foundation` is branched from `feature/phase-0a-prototype` (stacked), because it needs the monorepo root from 0A
+- 0B slices planned: (1) `0b-api-skeleton` (2) `0b-tenancy` (control tables, RLS, DB roles, tenant middleware, audit triggers, leak test) (3) `0b-modules-flags` (module registry + flag guard) (4) `0b-api-client` (OpenAPI → `packages/api-client`, web reads tenant/branding from API) (5) `0b-deploy` (Vercel + Neon testing; needs owner accounts)
 
 ### 2026-12-22: Phase 0A slice 4, teacher attendance + parent home (`0a-teacher-parent`)
 - Teacher: today's classes, mark attendance (default Present with confirm, P/A/L, sticky save bar, 5-min undo, correction mode); rules in `lib/attendance.ts`
