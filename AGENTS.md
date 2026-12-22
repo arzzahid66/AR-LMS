@@ -15,6 +15,13 @@ Multi-tenant, white-label school management system + LMS (FastAPI + Next.js PWA 
    - Parent app → `docs/PARENT-PORTAL.md`
    - Feature scope → `docs/reference-portal-feature-analysis.md`
 
+## Coding principles (owner decision 2026-12-22, inspired by Andrej Karpathy's notes on LLM coding)
+Every agent and contributor follows these four on every task:
+1. **Think before coding**: understand the goal first, state your assumptions, and ask when something is unclear. Don't guess silently. If there are two readings, name both.
+2. **Simplicity first**: write the least code that solves the problem. No speculative features, abstractions or config that wasn't asked for. Prefer boring, readable code.
+3. **Surgical changes**: touch only what the task needs. No drive-by refactors, renames or reformatting of unrelated code. Clean up only what your own change made unused.
+4. **Goal-driven execution**: turn the task into a verifiable goal (a test, a check, a screen that works), loop until it passes, and report the actual result.
+
 ## Work rules
 - Work **phase by phase, milestone by milestone** as in PLAN.md. Don't start later-phase features unasked.
 - Build features as **vertical slices**: migration → API → UI → tests, in one change.
