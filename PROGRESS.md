@@ -8,9 +8,9 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 
 ## Current status
 - **Phase:** 1, M1 (auth, roles, branches + Super Admin v1): in progress
-- **Now:** M1 slice 1 `m1-auth`: backend, frontend, pwa-mobile PASS; next fss-security → fss-qa (handoff `docs/handoffs/m1-auth.md`)
+- **Now:** M1 slice 1 `m1-auth`: backend, frontend, pwa-mobile, security PASS. Security mediums M1 (argon2 off the event loop) + M2 (`FOR UPDATE` lockout race) fixed by backend, lint clean, **tests not run yet** (no `.env`, stack can't start). Next: owner creates `.env` → `make dev && make migrate && make test` → security re-check M1/M2 → fss-qa. M3 (per-IP rate limits) + L1–L5 → deploy slice (see handoff)
 - **Branch:** `feature/m1-auth` (stacked on `feature/phase-0b-foundation` ← `feature/phase-0a-prototype`; nothing pushed, push needs owner)
-- **Blocked on owner:** create `.env.example` at repo root (template in `docs/handoffs/0b-api-skeleton.md`; agents may not write `.env*` files)
+- **Blocked on owner:** create root `.env` (needs `JWT_SECRET` ≥ 32 chars, `FSS_APP_PASSWORD`, `FSS_OWNER_PASSWORD`, local values only); without it no API tests/QA can run. Also create `.env.example` at repo root (template in `docs/handoffs/0b-api-skeleton.md`; agents may not write `.env*` files)
 
 ## Phase checklist
 - [x] Phase 0A: clickable UI prototype approved by owner (2026-12-22)
