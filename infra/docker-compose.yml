@@ -62,6 +62,8 @@ services:
       # Local only: X-Tenant header override + fixed dev user until auth (M1).
       APP_ENV: local
       DEV_MODE: "true"
+      # Access-token signing key (env only, >= 32 chars). Dev value comes from .env/shell.
+      JWT_SECRET: ${JWT_SECRET:?set in .env}
       # Docker Desktop on Windows doesn't forward file events into bind mounts.
       WATCHFILES_FORCE_POLLING: "true"
     volumes:

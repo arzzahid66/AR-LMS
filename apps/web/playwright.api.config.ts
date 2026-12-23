@@ -1,7 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
 // API mode: the web shell reads the school from the real API (dev stack). Not part of `pnpm e2e`.
-// Needs: `make dev && make migrate && make seed` with the dev env exported (see docs/handoffs/0b-api-client.md).
+// Needs: `make dev && make migrate && make seed` with the dev env exported, incl. JWT_SECRET and APP_ENV=local
+// (docs/handoffs/0b-api-client.md, m1-auth.md). e2e-api/auth-api.spec.ts changes dev users' passwords:
+// reset them afterwards as described in docs/handoffs/m1-auth.md (## Frontend).
 // Run: `pnpm --filter web e2e:api` (builds, then starts next on :3200 with API_URL + FSS_DEV_TENANT_HEADER=1 + FSS_ENV=local).
 const PORT = 3200;
 

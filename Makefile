@@ -1,9 +1,16 @@
 # FSS LMS dev commands. Works in Git Bash on Windows (GNU make) and on Linux CI.
 # Env: the root .env is loaded if present (see the .env.example section in
 # docs/handoffs/0b-api-skeleton.md); otherwise variables come from the shell/CI.
+# Only the API's own variables are exported, and only to the API targets (security S4):
+# pnpm/Next.js/Playwright recipes never see the DB passwords or JWT_SECRET from .env.
 
 -include .env
-export
+
+API_TARGETS := migrate seed openapi test-api lint-api
+$(API_TARGETS): export DATABASE_URL := $(DATABASE_URL)
+$(API_TARGETS): export MIGRATION_DATABASE_URL := $(MIGRATION_DATABASE_URL)
+$(API_TARGETS): export JWT_SECRET := $(JWT_SECRET)
+$(API_TARGETS): export APP_ENV := $(APP_ENV)
 
 COMPOSE := docker compose -f infra/docker-compose.yml $(if $(wildcard .env),--env-file .env)
 API := cd apps/api && uv run

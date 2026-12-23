@@ -8,7 +8,7 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 
 ## Current status
 - **Phase:** 1, M1 (auth, roles, branches + Super Admin v1): in progress
-- **Now:** M1 slice 1 `m1-auth`: backend, frontend, pwa-mobile, security PASS. Security mediums M1 (argon2 off the event loop) + M2 (`FOR UPDATE` lockout race) fixed by backend, lint clean, **tests not run yet** (no `.env`, stack can't start). Next: owner creates `.env` → `make dev && make migrate && make test` → security re-check M1/M2 → fss-qa. M3 (per-IP rate limits) + L1–L5 → deploy slice (see handoff)
+- **Now:** M1 slice 1 `m1-auth` READY FOR OWNER (2026-12-23). Next: slice 2 `m1-roles`
 - **Branch:** `feature/m1-auth` (stacked on `feature/phase-0b-foundation` ← `feature/phase-0a-prototype`; nothing pushed, push needs owner)
 - **Blocked on owner:** create root `.env` (needs `JWT_SECRET` ≥ 32 chars, `FSS_APP_PASSWORD`, `FSS_OWNER_PASSWORD`, local values only); without it no API tests/QA can run. Also create `.env.example` at repo root (template in `docs/handoffs/0b-api-skeleton.md`; agents may not write `.env*` files)
 
@@ -25,7 +25,7 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 - [ ] Phase 3
 
 ## Open items carried forward
-**Before any non-local deploy:** T1 auth by default (M1 `m1-auth`); C2 school from visited host only + trusted host forwarding (see `docs/handoffs/0b-api-client.md`); C4 close `/docs`, `/redoc`, `/openapi.json` outside local; S1/S2 pin CI actions by SHA + `persist-credentials: false`; S4 narrower Makefile export; SecretStr DB URL; Redis password.
+**Before any non-local deploy:** `m1-auth` security M3 per-IP rate limits on login/forgot/reset + invalidate older reset links; L1–L5 and the two re-check lows (dummy hash at startup, login `lock_timeout`), see `docs/handoffs/m1-auth.md`; C2 school from visited host only + trusted host forwarding (see `docs/handoffs/0b-api-client.md`); C4 close `/docs`, `/redoc`, `/openapi.json` outside local; S1/S2 pin CI actions by SHA + `persist-credentials: false`; S4 narrower Makefile export; SecretStr DB URL; Redis password.
 
 **Owner questions:** product name (placeholder `FSS LMS` in `apps/web/lib/platform.ts`); may accountants register students (now yes); may schools read audit history (now no).
 
@@ -34,6 +34,12 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 ---
 
 ## Log (current milestone)
+
+### 2026-12-23: M1 slice 1, users + login per school (`m1-auth`)
+- Users/refresh/reset tables (RLS, per-school usernames), argon2id, JWT access + rotating refresh (httpOnly cookies), first-login password change, forgot/reset link (dev: API log), lockout, auth by default (T1 done)
+- Pipeline: backend → frontend → pwa-mobile PASS → security PASS (M1 argon2 off event loop, M2 `FOR UPDATE` lockout race fixed; re-check PASS) → qa **READY FOR OWNER** (api 93, web 73, e2e 89, API-mode e2e 13 + 1 skipped)
+- No `.env` yet: lead/QA ran with dev placeholders exported in the shell (scratchpad script), as in 0B
+- Env note: `pnpm e2e:api` webServer can exceed 240 s on this machine; QA ran `next start` by hand
 
 ### 2026-12-22: Token-saving setup
 - Old log entries → `docs/progress-archive.md`; this file now holds status + open items + current milestone only

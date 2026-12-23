@@ -3,11 +3,13 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { ROLE_COOKIE, ROLE_HOME, isRole } from "@/lib/roles";
+import { isApiMode } from "@/lib/tenant";
 
-// Prototype mock login: no password, just the chosen role. Real auth (JWT, argon2) is M1.
+// Prototype mock login: no password, just the chosen role. Mock mode only: in API mode the real
+// login (lib/auth/actions.ts) is the only way in, and this action refuses.
 export async function signIn(formData: FormData) {
   const role = formData.get("role");
-  if (!isRole(role)) redirect("/login");
+  if (isApiMode() || !isRole(role)) redirect("/login");
   (await cookies()).set(ROLE_COOKIE, role, { path: "/", sameSite: "lax", httpOnly: true });
   redirect(ROLE_HOME[role]);
 }

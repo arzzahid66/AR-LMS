@@ -7,13 +7,13 @@ Branch shapes follow the web mocks; /tenant is the trimmed pre-login shape (no s
 
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from app.core.flags import enabled_flags
-from app.core.schemas import TENANT_ERRORS, ApiError
-from app.core.tenancy import CurrentTenantDB
+from app.core.schemas import TENANT_ERRORS, UNAUTHORIZED
+from app.core.tenancy import CurrentTenantDB, PublicTenantDB
 from app.modules import REGISTRY
 
 router = APIRouter(prefix="/api/v1", tags=["core"], responses=TENANT_ERRORS)
@@ -50,7 +50,7 @@ class BranchCreate(BaseModel):
 
 
 @router.get("/tenant", operation_id="getTenant")
-async def get_tenant(db: CurrentTenantDB) -> PublicTenant:
+async def get_tenant(db: PublicTenantDB) -> PublicTenant:
     """Public school context for the web shell (pre-login): branding, enabled module keys
     and enabled feature-flag keys."""
     s = db.session
@@ -78,7 +78,7 @@ async def get_tenant(db: CurrentTenantDB) -> PublicTenant:
     )
 
 
-@router.get("/branches", operation_id="listBranches")
+@router.get("/branches", operation_id="listBranches", responses=UNAUTHORIZED)
 async def list_branches(db: CurrentTenantDB) -> list[Branch]:
     rows = (
         await db.session.execute(
@@ -95,12 +95,10 @@ async def list_branches(db: CurrentTenantDB) -> list[Branch]:
     "/branches",
     status_code=201,
     operation_id="createBranch",
-    responses={401: {"model": ApiError, "description": "No acting user (auth comes in M1)"}},
+    responses=UNAUTHORIZED,
 )
 async def create_branch(body: BranchCreate, db: CurrentTenantDB) -> Branch:
-    # No permission model until M1; writes need an acting user (dev user in dev mode).
-    if db.user_id is None:
-        raise HTTPException(status_code=401, detail="authentication required")
+    # Any signed-in user of the school for now; permissions come with roles (M1 slice 2).
     row = (
         await db.session.execute(
             text(

@@ -5,7 +5,6 @@ from uuid import UUID
 import httpx
 import pytest
 
-from app.core.config import get_settings
 from tests.conftest import School
 
 pytestmark = pytest.mark.anyio
@@ -45,20 +44,18 @@ async def test_trailing_dot_and_case_resolve_to_the_same_school(
 async def test_same_branch_name_in_both_schools(
     client: httpx.AsyncClient,
     two_schools: tuple[School, School],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(get_settings(), "dev_mode", True)  # dev user, so writes are allowed
     a, b = two_schools
     ids: dict[UUID, list[str]] = {}
     for school in (a, b, a):  # twice in A too: names are not unique even within a school
         resp = await client.post(
-            "/api/v1/branches", headers={"Host": school.host}, json={"name": "Main Campus"}
+            "/api/v1/branches", headers=school.headers(), json={"name": "Main Campus"}
         )
         assert resp.status_code == 201
         assert resp.json()["tenant_id"] == str(school.id)
         ids.setdefault(school.id, []).append(resp.json()["id"])
     for school, expected in ((a, 2), (b, 1)):
-        rows = (await client.get("/api/v1/branches", headers={"Host": school.host})).json()
+        rows = (await client.get("/api/v1/branches", headers=school.headers())).json()
         same = [r for r in rows if r["name"] == "Main Campus"]
         assert len(same) == expected
         assert {r["id"] for r in same} == set(ids[school.id])

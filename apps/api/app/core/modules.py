@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from sqlalchemy import text
 
-from app.core.schemas import TENANT_ERRORS
+from app.core.schemas import TENANT_ERRORS, UNAUTHORIZED
 from app.core.tenancy import CurrentTenantDB
 
 
@@ -52,5 +52,5 @@ def mount_modules(app: FastAPI, modules: Iterable[Module]) -> None:
             module.router,
             prefix=f"/api/v1/{module.key}",
             dependencies=[Depends(require_module(module.key))],
-            responses=TENANT_ERRORS,
+            responses={**TENANT_ERRORS, **UNAUTHORIZED},
         )

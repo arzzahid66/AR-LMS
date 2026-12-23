@@ -28,6 +28,20 @@ export const isApiMode = () => Boolean(process.env.API_URL);
 
 
 /**
+ * Headers that pick the school on a server-side API call, or null when there is no school to ask for.
+ * Shared by the tenant lookup and the auth calls (lib/auth/api.ts).
+ */
+export function schoolHeaders(slug: string | undefined): Record<string, string> | null {
+  if (!devTenantHeader()) return {};
+  return slug ? { "X-Tenant": slug } : null;
+}
+
+/** The school slug for this request (prototype picker cookie; first demo school by default, dev only). */
+export function schoolSlug(cookieValue: string | undefined): string {
+  return cookieValue ?? mockTenants[0].tenant.slug;
+}
+
+/**
  * The school for one slug. API mode: calls the API (errors become a result, never another school).
  * Dev only (`FSS_DEV_TENANT_HEADER=1` and `FSS_ENV=local`): sends `X-Tenant: <slug>` to `API_URL` (e.g. http://127.0.0.1:8000),
  * because Node cannot resolve `<slug>.localhost`.
@@ -39,11 +53,8 @@ export async function resolveTenant(slug: string | undefined): Promise<TenantRes
     return ctx ? { kind: "ok", school: fromMock(ctx) } : { kind: "not_found" };
   }
 
-  const headers: Record<string, string> = {};
-  if (devTenantHeader()) {
-    if (!slug) return { kind: "not_found" };
-    headers["X-Tenant"] = slug;
-  }
+  const headers = schoolHeaders(slug);
+  if (!headers) return { kind: "not_found" };
   // TODO(deploy slice): outside dev the API picks the school from the Host header, so this server-side
   // call must forward the incoming request's host (school subdomain / custom domain). Node's fetch does
   // not let us set Host, and the API must trust it only from our own server: this needs an API change
@@ -62,9 +73,8 @@ export async function resolveTenant(slug: string | undefined): Promise<TenantRes
 
 /** The current request's school (deduplicated per request). */
 export const getTenantResult = cache(async (): Promise<TenantResult> => {
-  const slug = (await cookies()).get(SCHOOL_COOKIE)?.value;
   // No school chosen yet: the first demo school, in both modes (prototype default, dev only).
-  return resolveTenant(slug ?? mockTenants[0].tenant.slug);
+  return resolveTenant(schoolSlug((await cookies()).get(SCHOOL_COOKIE)?.value));
 });
 
 export class TenantUnavailableError extends Error {

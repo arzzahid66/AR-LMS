@@ -1,37 +1,34 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// API mode smoke checks (see playwright.api.config.ts). Two checks need the stack in a special state
-// and only run when asked:
-//   MODULE_OFF=fees  → fees was switched off for al-noor in the DB (psql as fss_owner, see the handoff)
-//   API_DOWN=1       → the API container is stopped
+// API mode smoke checks (see playwright.api.config.ts). One check needs the API stopped and only runs
+// when asked: API_DOWN=1. The module menu per school is checked in mock mode (e2e/shell.spec.ts) until
+// role areas open in API mode (M1 slice 2); here the signed-in home shows the school's own branding.
 
 const SCHOOLS = {
   "al-noor": { name: "Al-Noor Public School", color: "rgb(21, 128, 61)" },
   "city-grammar": { name: "City Grammar School", color: "rgb(29, 78, 216)" },
 } as const;
 
-async function signInAdmin(page: Page, slug: keyof typeof SCHOOLS) {
+async function signIn(page: Page, slug: keyof typeof SCHOOLS) {
   await page.goto(`/login?school=${slug}`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(SCHOOLS[slug].name);
-  await page.getByRole("button", { name: "School admin", exact: true }).click();
+  await page.getByLabel("Username").fill("admin");
+  await page.getByLabel("Password", { exact: true }).fill("fss-dev-pass-2026");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/home$/);
   await expect(page.locator("header")).toContainText(SCHOOLS[slug].name);
 }
-const menu = (page: Page) => page.getByRole("navigation", { name: "Main menu" }).getByRole("link");
 
 test.describe("stack up", () => {
   test.skip(!!process.env.API_DOWN, "API is stopped");
 
-  test("each school shows its own name, colour and menu from the API", async ({ page }) => {
-    await signInAdmin(page, "al-noor");
+  test("each school shows its own name and colour from the API", async ({ page }) => {
+    await signIn(page, "al-noor");
     await expect(page.locator("header")).toHaveCSS("background-color", SCHOOLS["al-noor"].color);
-    const alNoorMenu = process.env.MODULE_OFF === "fees"
-      ? ["Dashboard", "Students", "Attendance", "Settings"]
-      : ["Dashboard", "Students", "Attendance", "Fees", "Settings"];
-    await expect(menu(page)).toHaveText(alNoorMenu);
 
-    await signInAdmin(page, "city-grammar");
+    await signIn(page, "city-grammar"); // switching school signs out (per-school logins)
     await expect(page.locator("header")).toHaveCSS("background-color", SCHOOLS["city-grammar"].color);
-    await expect(menu(page)).toHaveText(["Dashboard", "Students", "Attendance", "Announcements", "Settings"]);
+    await expect(page.locator("header")).not.toContainText("Al-Noor");
   });
 
   test("manifest comes from the API; unknown school is 404 and never another school", async ({ request, page }) => {

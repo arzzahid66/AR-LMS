@@ -15,7 +15,9 @@ from tests.conftest import TEST_USER_ID, School, set_context
 pytestmark = pytest.mark.anyio
 
 # Tables fss_app may SELECT; each must be RLS-scoped.
-APP_READABLE = ("tenants", "tenant_branding", "tenant_modules", "branches")
+APP_READABLE = ("tenants", "tenant_branding", "tenant_modules", "branches", "users")
+# Auth token tables: empty after fixtures, filled per school by the token test below.
+TOKEN_TABLES = ("refresh_tokens", "password_reset_tokens")
 TENANT_KEY = {"tenants": "id"}
 
 
@@ -44,6 +46,27 @@ async def test_tenant_sees_only_own_rows(
 ) -> None:
     a, b = two_schools
     for table in APP_READABLE:
+        assert await _ids(app_engine, a.id, table) == {a.id}, table
+        assert await _ids(app_engine, b.id, table) == {b.id}, table
+
+
+async def test_auth_token_tables_are_isolated(
+    app_engine: AsyncEngine, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    for school in two_schools:
+        async with owner_engine.begin() as conn:
+            await set_context(conn, school.id, TEST_USER_ID)
+            for table in TOKEN_TABLES:
+                await conn.execute(
+                    text(
+                        f"INSERT INTO {table} (user_id, token_hash, expires_at)"  # noqa: S608
+                        " VALUES (:u, :h, now() + interval '10 minutes')"
+                    ),
+                    {"u": school.user_id, "h": uuid4().hex * 2},
+                )
+    a, b = two_schools
+    for table in TOKEN_TABLES:
+        assert await _ids(app_engine, None, table) == set(), table
         assert await _ids(app_engine, a.id, table) == {a.id}, table
         assert await _ids(app_engine, b.id, table) == {b.id}, table
 
@@ -112,6 +135,9 @@ async def test_app_cannot_delete_or_write_control_tables(
         "INSERT INTO tenant_domains (tenant_id, host) VALUES (current_setting('app.tenant_id')"
         "::uuid, 'evil.localhost')",
         "SELECT * FROM tenant_domains",
+        "DELETE FROM users",
+        "DELETE FROM refresh_tokens",
+        "DELETE FROM password_reset_tokens",
     ]
     for sql in statements:
         with pytest.raises(DBAPIError, match="permission denied"):

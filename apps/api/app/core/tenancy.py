@@ -1,16 +1,22 @@
-"""Tenant resolution and the per-request tenant transaction.
+"""Tenant resolution, authentication and the per-request tenant transaction.
 
-RULES R1.3, docs/DB-ARCHITECTURE.md §2.
+RULES R1.3, R2; docs/DB-ARCHITECTURE.md §2.
 
-Every school-data request runs inside ONE transaction that starts with
+Every school request runs inside ONE transaction that starts with
 `set_config('app.tenant_id' | 'app.user_id' | 'app.client_ip', value, true)`. The `true`
 makes them transaction-local (SET LOCAL), so with PgBouncer in transaction mode nothing
 carries over to the next request on the same server connection. Never use session-level SET.
+
+Auth by default (security T1): `CurrentTenantDB` requires a valid access token whose `tid`
+is the school resolved from the host, for an active user whose token version matches, and
+who doesn't have to change their password first. Public routes must opt in explicitly with
+`PublicTenantDB`; `PasswordChangeTenantDB` additionally lets a must-change user through.
 """
 
 import ipaddress
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
+from enum import Enum
 from typing import Annotated
 from uuid import UUID
 
@@ -20,14 +26,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.db import get_sessionmaker
+from app.core.tokens import decode_access_token
 
 DEV_TENANT_HEADER = "x-tenant"
+
+# Actor for writes made before anyone is authenticated (failed-login counters, reset-link
+# requests). Real users are uuidv7 and can never collide with it.
+ANONYMOUS_ACTOR = UUID("00000000-0000-0000-0000-000000000000")
+
+
+class Auth(Enum):
+    PUBLIC = "public"
+    USER = "user"
+    USER_MUST_CHANGE_OK = "user_must_change_ok"  # must_change_password allowed
 
 
 @dataclass(frozen=True)
 class TenantDB:
     tenant_id: UUID
-    user_id: UUID | None  # None until auth (M1), except the dev user in dev mode
+    user_id: UUID | None  # None only on public routes
     session: AsyncSession
 
 
@@ -52,39 +69,79 @@ def _client_ip(request: Request) -> str:
         return ""
 
 
-async def tenant_db(request: Request) -> AsyncIterator[TenantDB]:
-    """Resolve the school from the host and open its transaction (commit on success)."""
-    settings = get_settings()
-    host = request_host(request)
-    async with get_sessionmaker(request)() as session, session.begin():
-        row = (
-            await session.execute(
-                text("SELECT tenant_id, status FROM resolve_tenant(:host)"), {"host": host}
-            )
-        ).first()
-        if row is None:
-            raise HTTPException(status_code=404, detail="school not found")
-        if row.status == "suspended":
-            raise HTTPException(status_code=403, detail="school suspended")
-        # Until auth (M1) there is no user: writes are rejected by the audit trigger unless
-        # dev mode supplies the fixed dev user.
-        user_id = settings.dev_user_id if settings.dev_mode else None
-        client_ip = _client_ip(request)
-        await session.execute(
-            text(
-                "SELECT set_config('app.tenant_id', :tenant_id, true),"
-                " set_config('app.user_id', :user_id, true),"
-                " set_config('app.client_ip', :client_ip, true)"
-            ),
-            {
-                "tenant_id": str(row.tenant_id),
-                "user_id": str(user_id or ""),
-                "client_ip": client_ip,
-            },
-        )
-        yield TenantDB(tenant_id=row.tenant_id, user_id=user_id, session=session)
+async def act_as(session: AsyncSession, user_id: UUID) -> None:
+    """Set the acting user (audit stamping) for the rest of this transaction."""
+    await session.execute(
+        text("SELECT set_config('app.user_id', :user_id, true)"), {"user_id": str(user_id)}
+    )
 
+
+def _unauthorized() -> HTTPException:
+    return HTTPException(
+        status_code=401, detail="not authenticated", headers={"WWW-Authenticate": "Bearer"}
+    )
+
+
+async def _authenticate(request: Request, session: AsyncSession, tenant_id: UUID) -> UUID:
+    """The user id from a valid access token for THIS school, else 401 (same for all causes)."""
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise _unauthorized()
+    claims = decode_access_token(token.strip())
+    if claims is None or claims.tenant_id != tenant_id:  # a token from school A on school B
+        raise _unauthorized()
+    user = (
+        await session.execute(
+            text("SELECT status, token_version, must_change_password FROM users WHERE id = :id"),
+            {"id": claims.user_id},
+        )
+    ).first()  # RLS: only this school's users are visible
+    if user is None or user.status != "active" or user.token_version != claims.version:
+        raise _unauthorized()
+    request.state.must_change_password = user.must_change_password
+    return claims.user_id
+
+
+def _tenant_db(auth: Auth) -> Callable[[Request], AsyncIterator[TenantDB]]:
+    async def tenant_db(request: Request) -> AsyncIterator[TenantDB]:
+        """Resolve the school from the host, authenticate, open its transaction."""
+        host = request_host(request)
+        async with get_sessionmaker(request)() as session, session.begin():
+            row = (
+                await session.execute(
+                    text("SELECT tenant_id, status FROM resolve_tenant(:host)"), {"host": host}
+                )
+            ).first()
+            if row is None:
+                raise HTTPException(status_code=404, detail="school not found")
+            if row.status == "suspended":
+                raise HTTPException(status_code=403, detail="school suspended")
+            await session.execute(
+                text(
+                    "SELECT set_config('app.tenant_id', :tenant_id, true),"
+                    " set_config('app.user_id', '', true),"
+                    " set_config('app.client_ip', :client_ip, true)"
+                ),
+                {"tenant_id": str(row.tenant_id), "client_ip": _client_ip(request)},
+            )
+            user_id: UUID | None = None
+            if auth is not Auth.PUBLIC:
+                user_id = await _authenticate(request, session, row.tenant_id)
+                if auth is Auth.USER and request.state.must_change_password:
+                    raise HTTPException(status_code=403, detail="password change required")
+                await act_as(session, user_id)
+            yield TenantDB(tenant_id=row.tenant_id, user_id=user_id, session=session)
+
+    tenant_db.auth = auth  # type: ignore[attr-defined]  # lets the route-auth test check it
+    return tenant_db
+
+
+tenant_db = _tenant_db(Auth.USER)
+public_tenant_db = _tenant_db(Auth.PUBLIC)
+password_change_tenant_db = _tenant_db(Auth.USER_MUST_CHANGE_OK)
 
 # scope="function": the transaction commits before the response is sent, so a failed
 # commit becomes an error response instead of a silent loss after a 2xx.
 CurrentTenantDB = Annotated[TenantDB, Depends(tenant_db, scope="function")]
+PublicTenantDB = Annotated[TenantDB, Depends(public_tenant_db, scope="function")]
+PasswordChangeTenantDB = Annotated[TenantDB, Depends(password_change_tenant_db, scope="function")]

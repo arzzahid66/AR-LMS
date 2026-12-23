@@ -48,7 +48,7 @@ async def test_branches_are_isolated(
 ) -> None:
     a, b = two_schools
     for school in (a, b):
-        resp = await client.get("/api/v1/branches", headers={"Host": school.host})
+        resp = await client.get("/api/v1/branches", headers=school.headers())
         assert resp.status_code == 200
         rows = resp.json()
         assert {r["id"] for r in rows} == {str(i) for i in school.branch_ids}
@@ -99,12 +99,12 @@ async def test_create_branch_is_scoped_and_audited(
     client: httpx.AsyncClient,
     owner_engine: AsyncEngine,
     two_schools: tuple[School, School],
-    dev_mode: None,
+    prod_mode: None,
 ) -> None:
     a, b = two_schools
     resp = await client.post(
         "/api/v1/branches",
-        headers={"Host": a.host},
+        headers=a.headers(),
         # tenant_id in the body is not part of the schema and is ignored
         json={"name": "New Campus", "address": "Street 1", "tenant_id": str(b.id)},
     )
@@ -112,12 +112,8 @@ async def test_create_branch_is_scoped_and_audited(
     created = resp.json()
     assert created["tenant_id"] == str(a.id)
 
-    a_ids = {
-        r["id"] for r in (await client.get("/api/v1/branches", headers={"Host": a.host})).json()
-    }
-    b_ids = {
-        r["id"] for r in (await client.get("/api/v1/branches", headers={"Host": b.host})).json()
-    }
+    a_ids = {r["id"] for r in (await client.get("/api/v1/branches", headers=a.headers())).json()}
+    b_ids = {r["id"] for r in (await client.get("/api/v1/branches", headers=b.headers())).json()}
     assert created["id"] in a_ids
     assert created["id"] not in b_ids
 
@@ -133,15 +129,15 @@ async def test_create_branch_is_scoped_and_audited(
             )
         ).one()
     assert log.action == "INSERT"
-    assert log.actor_user_id == get_settings().dev_user_id
+    assert log.actor_user_id == a.user_id
     assert log.ip is not None
 
 
 async def test_create_branch_validates(
-    client: httpx.AsyncClient, two_schools: tuple[School, School], dev_mode: None
+    client: httpx.AsyncClient, two_schools: tuple[School, School], prod_mode: None
 ) -> None:
     a, _ = two_schools
-    resp = await client.post("/api/v1/branches", headers={"Host": a.host}, json={"name": ""})
+    resp = await client.post("/api/v1/branches", headers=a.headers(), json={"name": ""})
     assert resp.status_code == 422
 
 

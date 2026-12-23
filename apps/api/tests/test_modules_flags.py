@@ -24,6 +24,7 @@ pytestmark = pytest.mark.anyio
 
 # /api/v1 routes that belong to core and are not module-gated.
 CORE_ROUTES = {"/api/v1/tenant", "/api/v1/branches"}
+CORE_PREFIXES = ("/api/v1/auth/",)  # login and account endpoints: core, never module-gated
 MODULES_DIR = Path(__file__).resolve().parents[1] / "app" / "modules"
 
 
@@ -55,6 +56,8 @@ def unguarded_routes(target: FastAPI) -> list[str]:
     bad = []
     for path, _, dependant in _api_routes(target):
         if not path.startswith("/api/v1/") or path in CORE_ROUTES:
+            continue
+        if path.startswith(CORE_PREFIXES):
             continue
         if _guard_keys(dependant) != {path.split("/")[3]}:
             bad.append(path)
@@ -139,15 +142,15 @@ async def test_module_off_is_403_and_data_is_kept(
         await conn.execute(
             text("UPDATE tenant_modules SET limits = '{\"cap\": 7}' WHERE module_key = 'fees'")
         )
-    assert (await client.get("/api/v1/fees", headers={"Host": a.host})).status_code == 200
+    assert (await client.get("/api/v1/fees", headers=a.headers())).status_code == 200
 
     await _set_module(owner_engine, a, "fees", False)
-    resp = await client.get("/api/v1/fees", headers={"Host": a.host})
+    resp = await client.get("/api/v1/fees", headers=a.headers())
     assert resp.status_code == 403
     assert resp.json() == {"detail": "module not enabled"}
     # Other school unaffected; core endpoints are never module-gated.
-    assert (await client.get("/api/v1/fees", headers={"Host": b.host})).status_code == 200
-    assert (await client.get("/api/v1/branches", headers={"Host": a.host})).status_code == 200
+    assert (await client.get("/api/v1/fees", headers=b.headers())).status_code == 200
+    assert (await client.get("/api/v1/branches", headers=a.headers())).status_code == 200
 
     # Data is kept while off (the row, its limits, the school's branches).
     async with owner_engine.begin() as conn:
@@ -160,16 +163,16 @@ async def test_module_off_is_403_and_data_is_kept(
     assert branches == len(a.branch_ids)
 
     await _set_module(owner_engine, a, "fees", True)  # no restart needed
-    assert (await client.get("/api/v1/fees", headers={"Host": a.host})).status_code == 200
+    assert (await client.get("/api/v1/fees", headers=a.headers())).status_code == 200
 
 
 async def test_module_without_row_is_403(
     client: httpx.AsyncClient, two_schools: tuple[School, School]
 ) -> None:
     a, _ = two_schools  # test schools have rows only for students (on) and fees (off)
-    assert (await client.get("/api/v1/students", headers={"Host": a.host})).status_code == 200
+    assert (await client.get("/api/v1/students", headers=a.headers())).status_code == 200
     for key in ("fees", "attendance", "announcements"):
-        resp = await client.get(f"/api/v1/{key}", headers={"Host": a.host})
+        resp = await client.get(f"/api/v1/{key}", headers=a.headers())
         assert resp.status_code == 403, key
 
 
@@ -272,8 +275,8 @@ async def test_require_flag_dependency(
     async with test_app.router.lifespan_context(test_app):
         transport = httpx.ASGITransport(app=test_app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
-            assert (await c.get("/flagged", headers={"Host": a.host})).status_code == 200
-            resp = await c.get("/flagged", headers={"Host": b.host})
+            assert (await c.get("/flagged", headers=a.headers())).status_code == 200
+            resp = await c.get("/flagged", headers=b.headers())
             assert resp.status_code == 403
             assert resp.json() == {"detail": "feature not enabled"}
 

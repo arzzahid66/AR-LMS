@@ -8,7 +8,7 @@ import pytest
 from pydantic import SecretStr
 
 from app.core.config import Settings
-from app.main import app
+from app.main import app, docs_routes
 
 API_ROOT = Path(__file__).resolve().parents[1]
 APP_DIR = API_ROOT / "app"
@@ -49,7 +49,30 @@ def test_sql_injection_lint_stays_on() -> None:
 
 
 def _settings(**kwargs: object) -> Settings:
-    return Settings(database_url=SecretStr("postgresql+asyncpg://u:p@h/db"), **kwargs)  # type: ignore[arg-type]
+    values: dict[str, object] = {
+        "database_url": SecretStr("postgresql+asyncpg://u:p@h/db"),
+        "jwt_secret": SecretStr("x" * 32),
+    }
+    return Settings(**{**values, **kwargs})  # type: ignore[arg-type]
+
+
+def test_short_jwt_secret_refused() -> None:
+    with pytest.raises(RuntimeError, match="JWT_SECRET") as exc:
+        _settings(jwt_secret=SecretStr("short-secret")).check_safe_to_start()
+    assert "short-secret" not in str(exc.value)
+
+
+@pytest.mark.parametrize("minutes", [0, 31, 120])
+def test_reset_token_lifetime_capped(minutes: int) -> None:
+    with pytest.raises(RuntimeError):
+        _settings(reset_token_minutes=minutes).check_safe_to_start()
+
+
+def test_docs_only_when_local() -> None:
+    """C4: Swagger/ReDoc/openapi.json are not served outside APP_ENV=local."""
+    assert docs_routes("production") == {"docs_url": None, "redoc_url": None, "openapi_url": None}
+    assert docs_routes("staging")["openapi_url"] is None
+    assert docs_routes("local")["openapi_url"] == "/openapi.json"
 
 
 @pytest.mark.parametrize("env", ["production", "staging", "test", ""])

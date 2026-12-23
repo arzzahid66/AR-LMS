@@ -14,9 +14,16 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.core.config import get_settings
 from app.core.db import create_engine
+from app.core.passwords import hash_password
+from app.core.tokens import create_access_token
 from app.main import app
 
-TEST_USER_ID = UUID("00000000-0000-7000-8000-0000000007e5")
+TEST_USER_ID = UUID("00000000-0000-7000-8000-0000000007e5")  # actor for fixture writes
+# Every test school gets one user `staff` with this password (same username in every
+# school on purpose: different people).
+TEST_USERNAME = "staff"
+TEST_PASSWORD = "test-pass-for-staff-42"  # noqa: S105 (test fixture)
+_TEST_HASH = hash_password(TEST_PASSWORD)  # hashed once: argon2 is slow on purpose
 
 
 @pytest.fixture
@@ -66,6 +73,13 @@ class School:
     slug: str
     host: str
     branch_ids: tuple[UUID, ...]
+    user_id: UUID  # the `staff` user
+
+    def headers(self) -> dict[str, str]:
+        """Host + a valid access token for this school's staff user (minted directly; the
+        login flow itself is covered in test_auth.py)."""
+        token, _ = create_access_token(self.user_id, self.id, 0)
+        return {"Host": self.host, "Authorization": f"Bearer {token}"}
 
 
 async def _create_school(owner: AsyncEngine, status: str) -> School:
@@ -73,6 +87,7 @@ async def _create_school(owner: AsyncEngine, status: str) -> School:
     slug = f"test-{tid.hex[:12]}"
     host = f"{slug}.localhost"
     branch_ids = (uuid4(), uuid4())
+    user_id = uuid4()
     async with owner.begin() as conn:
         await set_context(conn, tid, TEST_USER_ID)
         await conn.execute(
@@ -105,7 +120,14 @@ async def _create_school(owner: AsyncEngine, status: str) -> School:
                 ),
                 {"t": tid, "id": bid, "name": f"{slug} branch {i}", "main": i == 0},
             )
-    return School(id=tid, slug=slug, host=host, branch_ids=branch_ids)
+        await conn.execute(
+            text(
+                "INSERT INTO users (tenant_id, id, username, password_hash)"
+                " VALUES (:t, :id, :u, :h)"
+            ),
+            {"t": tid, "id": user_id, "u": TEST_USERNAME, "h": _TEST_HASH},
+        )
+    return School(id=tid, slug=slug, host=host, branch_ids=branch_ids, user_id=user_id)
 
 
 async def _drop_school(owner: AsyncEngine, school: School) -> None:
@@ -113,6 +135,9 @@ async def _drop_school(owner: AsyncEngine, school: School) -> None:
         await set_context(conn, school.id, TEST_USER_ID)
         for table in (
             "branches",
+            "refresh_tokens",
+            "password_reset_tokens",
+            "users",
             "tenant_modules",
             "tenant_branding",
             "tenant_domains",

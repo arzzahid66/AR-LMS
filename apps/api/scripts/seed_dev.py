@@ -12,10 +12,22 @@ import json
 import os
 from typing import Any
 
+from argon2 import PasswordHasher
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-SEED_USER_ID = "00000000-0000-7000-8000-00000000d001"  # same as Settings.dev_user_id
+SEED_USER_ID = "00000000-0000-7000-8000-00000000d001"  # actor stamped on seeded rows
+
+# Dev-only logins, one per default role name, in EACH demo school (roles come in M1 slice 2).
+# Same usernames in both schools on purpose: they are different people (R1.6, R2.1).
+DEV_PASSWORD = "fss-dev-pass-2026"  # noqa: S105 (dev-only seed; refused unless APP_ENV=local)
+DEV_USERS = [
+    ("admin", False),
+    ("principal", False),
+    ("accountant", False),
+    ("teacher", True),  # must change the password on first login
+    ("parent", False),
+]
 
 # Sample feature flags (global). New flags start "off" (RULES R9.4).
 FLAGS = [
@@ -75,10 +87,13 @@ SCHOOLS: list[dict[str, Any]] = [
 
 
 async def main() -> None:
+    if os.environ.get("APP_ENV") != "local":
+        raise SystemExit("refusing to seed: dev seed (known passwords) needs APP_ENV=local")
     url = os.environ.get("MIGRATION_DATABASE_URL", "")
     if not url:
         raise SystemExit("MIGRATION_DATABASE_URL is not set (owner role connection)")
     engine = create_async_engine(url)
+    hasher = PasswordHasher()  # argon2id, same defaults as app.core.passwords
     try:
         async with engine.begin() as conn:
             await conn.execute(
@@ -168,6 +183,18 @@ async def main() -> None:
                             " VALUES (:tid, :key) ON CONFLICT DO NOTHING"
                         ),
                         {"tid": school["id"], "key": flag_key},
+                    )
+                for username, must_change in DEV_USERS:
+                    await conn.execute(
+                        text(
+                            "INSERT INTO users (username, password_hash, must_change_password)"
+                            " VALUES (:username, :hash, :must_change) ON CONFLICT DO NOTHING"
+                        ),
+                        {
+                            "username": username,
+                            "hash": hasher.hash(DEV_PASSWORD),
+                            "must_change": must_change,
+                        },
                     )
             print(f"seeded {school['slug']} ({school['slug']}.localhost)")
     finally:

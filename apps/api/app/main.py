@@ -1,4 +1,5 @@
 import logging
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -6,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app import api_v1, health
+from app import api_v1, auth, health
 from app.core.config import get_settings
 from app.core.db import create_engine
 from app.core.modules import mount_modules
@@ -20,7 +21,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     settings.check_safe_to_start()
     if settings.dev_mode:
-        logger.warning("DEV_MODE is on: X-Tenant override and a fixed dev user (local only)")
+        logger.warning("DEV_MODE is on: X-Tenant header overrides the host (local only)")
     engine = create_engine(settings.database_url.get_secret_value())
     app.state.sessionmaker = async_sessionmaker(engine, expire_on_commit=False)
     yield
@@ -35,12 +36,24 @@ def operation_id(route: APIRoute) -> str:
     return words[0].lower() + "".join(w.capitalize() for w in words[1:])
 
 
+def docs_routes(app_env: str) -> dict[str, str | None]:
+    """/docs, /redoc and /openapi.json only when APP_ENV=local (security C4). The committed
+    packages/api-client/openapi.json is the schema for everyone else."""
+    if app_env == "local":
+        return {"docs_url": "/docs", "redoc_url": "/redoc", "openapi_url": "/openapi.json"}
+    return {"docs_url": None, "redoc_url": None, "openapi_url": None}
+
+
 app = FastAPI(
     title="FSS LMS API",
     version="0.0.0",
     lifespan=lifespan,
     generate_unique_id_function=operation_id,
+    # Read from the environment directly: the app object exists before Settings is built
+    # (the OpenAPI export runs without DATABASE_URL/JWT_SECRET). Same default as Settings.
+    **docs_routes(os.environ.get("APP_ENV", "production")),  # type: ignore[arg-type]
 )
 app.include_router(health.router)
+app.include_router(auth.router)
 app.include_router(api_v1.router)
 mount_modules(app, REGISTRY)
