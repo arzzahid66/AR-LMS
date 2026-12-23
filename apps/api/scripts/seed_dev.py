@@ -17,6 +17,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.rbac import grant_role, seed_system_roles
+from scripts.platform_admin import upsert_super_admin
+
+# Dev super admin for the platform service (port 8001). The TOTP secret is fixed so a dev can
+# add it to an authenticator app once, or print a code: `python -m scripts.platform_admin totp`.
+DEV_SUPER_EMAIL = "super@fss.localhost"
+DEV_SUPER_PASSWORD = "fss-dev-super-2026"  # noqa: S105 (dev-only seed; refused unless APP_ENV=local)
+DEV_SUPER_TOTP_SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"  # noqa: S105 (dev-only)
 
 SEED_USER_ID = "00000000-0000-7000-8000-00000000d001"  # actor stamped on seeded rows
 
@@ -111,6 +118,11 @@ async def main() -> None:
                     ),
                     {"key": key, "stage": stage, "description": description},
                 )
+        async with engine.begin() as conn:
+            if await upsert_super_admin(
+                conn, DEV_SUPER_EMAIL, DEV_SUPER_PASSWORD, DEV_SUPER_TOTP_SECRET
+            ):
+                print(f"seeded super admin {DEV_SUPER_EMAIL}")
         for school in SCHOOLS:
             async with engine.begin() as conn:
                 await conn.execute(

@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from app.openapi_export import openapi_json
+from app.openapi_export import openapi_json, platform_openapi_json
 
 API_ROOT = Path(__file__).resolve().parents[1]
 COMMITTED = API_ROOT.parents[1] / "packages" / "api-client" / "openapi.json"
@@ -45,3 +45,23 @@ def test_operation_ids_are_stable_and_unique() -> None:
     schemas = spec["components"]["schemas"]
     assert {"PublicTenant", "Branch", "BranchCreate", "ApiError"} <= set(schemas)
     assert set(schemas["PublicTenant"]["required"]) == set(schemas["PublicTenant"]["properties"])
+
+
+PLATFORM_COMMITTED = COMMITTED.with_name("openapi-platform.json")
+
+
+def test_committed_platform_schema_is_current() -> None:
+    assert PLATFORM_COMMITTED.exists(), "run `make openapi`"
+    assert PLATFORM_COMMITTED.read_text(encoding="utf-8") == platform_openapi_json(), (
+        "run `make openapi`"
+    )
+
+
+def test_platform_schema_is_separate_from_the_school_schema() -> None:
+    school = json.loads(openapi_json())["paths"]
+    platform = json.loads(platform_openapi_json())["paths"]
+    assert not any(p.startswith("/platform") for p in school)
+    assert platform and all(p.startswith("/platform/v1/") for p in platform)
+    ops = [op["operationId"] for item in platform.values() for op in item.values()]
+    assert len(set(ops)) == len(ops)
+    assert {"platformLogin", "platformTotp", "createSchool", "suspendSchool"} <= set(ops)

@@ -191,7 +191,10 @@ async def grant_role(
     await conn.execute(
         text(
             "INSERT INTO user_roles (user_id, role_id, branch_id)"
-            " SELECT :uid, id, :bid FROM roles WHERE key = :key ON CONFLICT DO NOTHING"
+            " SELECT :uid, id, :bid FROM roles WHERE key = :key"
+            # explicit tenant filter: the platform role bypasses RLS and would see every school
+            " AND tenant_id = nullif(current_setting('app.tenant_id', true), '')::uuid"
+            " ON CONFLICT DO NOTHING"
         ),
         {"uid": user_id, "bid": branch_id, "key": role_key},
     )

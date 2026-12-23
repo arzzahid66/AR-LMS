@@ -11,6 +11,8 @@ $(API_TARGETS): export DATABASE_URL := $(DATABASE_URL)
 $(API_TARGETS): export MIGRATION_DATABASE_URL := $(MIGRATION_DATABASE_URL)
 $(API_TARGETS): export JWT_SECRET := $(JWT_SECRET)
 $(API_TARGETS): export APP_ENV := $(APP_ENV)
+$(API_TARGETS): export PLATFORM_DATABASE_URL := $(PLATFORM_DATABASE_URL)
+$(API_TARGETS): export PLATFORM_JWT_SECRET := $(PLATFORM_JWT_SECRET)
 
 COMPOSE := docker compose -f infra/docker-compose.yml $(if $(wildcard .env),--env-file .env)
 API := cd apps/api && uv run
@@ -31,6 +33,7 @@ seed: ## Dev-only demo schools (al-noor.localhost, city-grammar.localhost) as th
 
 openapi: ## Export the API schema to packages/api-client/openapi.json (no DB needed)
 	$(API) python -m app.openapi_export ../../packages/api-client/openapi.json
+	$(API) python -m app.openapi_export --platform ../../packages/api-client/openapi-platform.json
 
 gen-client: openapi ## Export the API schema and regenerate the TS client (packages/api-client/src/schema.d.ts)
 	pnpm --filter @fss/api-client generate

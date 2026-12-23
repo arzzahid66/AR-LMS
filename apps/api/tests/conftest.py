@@ -156,6 +156,7 @@ async def _drop_school(owner: AsyncEngine, school: School) -> None:
             "tenant_branding",
             "tenant_domains",
             "feature_flag_tenants",
+            "subscriptions",
         ):
             await conn.execute(text(f"DELETE FROM {table}"))  # noqa: S608 (fixed names)
         await conn.execute(text("DELETE FROM tenants"))

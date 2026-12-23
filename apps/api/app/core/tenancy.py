@@ -60,7 +60,7 @@ def request_host(request: Request) -> str:
     return host.rstrip(".")
 
 
-def _client_ip(request: Request) -> str:
+def client_ip(request: Request) -> str:
     """Peer address for audit_log.ip ('' if not an IP). Proxy headers are not trusted yet."""
     host = request.client.host if request.client else ""
     try:
@@ -73,6 +73,26 @@ async def act_as(session: AsyncSession, user_id: UUID) -> None:
     """Set the acting user (audit stamping) for the rest of this transaction."""
     await session.execute(
         text("SELECT set_config('app.user_id', :user_id, true)"), {"user_id": str(user_id)}
+    )
+
+
+async def set_platform_context(
+    session: AsyncSession, actor_id: UUID, tenant_id: UUID | None, client_ip: str
+) -> None:
+    """Context of one Super Admin transaction (platform service only). The actor stamps
+    the audit columns; `tenant_id` is set only while writing one school's rows, because the
+    audit_log trigger writes under that school's RLS. fss_platform bypasses RLS itself."""
+    await session.execute(
+        text(
+            "SELECT set_config('app.tenant_id', :tenant_id, true),"
+            " set_config('app.user_id', :user_id, true),"
+            " set_config('app.client_ip', :client_ip, true)"
+        ),
+        {
+            "tenant_id": str(tenant_id) if tenant_id else "",
+            "user_id": str(actor_id),
+            "client_ip": client_ip,
+        },
     )
 
 
@@ -122,7 +142,7 @@ def _tenant_db(auth: Auth) -> Callable[[Request], AsyncIterator[TenantDB]]:
                     " set_config('app.user_id', '', true),"
                     " set_config('app.client_ip', :client_ip, true)"
                 ),
-                {"tenant_id": str(row.tenant_id), "client_ip": _client_ip(request)},
+                {"tenant_id": str(row.tenant_id), "client_ip": client_ip(request)},
             )
             user_id: UUID | None = None
             if auth is not Auth.PUBLIC:

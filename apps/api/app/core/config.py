@@ -1,5 +1,6 @@
 """Settings from environment variables (the root Makefile exports the API's variables)."""
 
+import os
 from functools import lru_cache
 
 from pydantic import SecretStr
@@ -35,6 +36,9 @@ class Settings(BaseSettings):
             raise RuntimeError(
                 f"JWT_SECRET must be at least {MIN_JWT_SECRET_LENGTH} characters; refusing to start"
             )
+        platform_secret = os.environ.get("PLATFORM_JWT_SECRET")
+        if platform_secret and platform_secret == self.jwt_secret.get_secret_value():
+            raise RuntimeError("JWT_SECRET must differ from PLATFORM_JWT_SECRET; refusing to start")
         if not 0 < self.reset_token_minutes <= 30:
             raise RuntimeError("RESET_TOKEN_MINUTES must be between 1 and 30")
 

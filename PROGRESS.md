@@ -8,7 +8,7 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 
 ## Current status
 - **Phase:** 1, M1 (auth, roles, branches + Super Admin v1): in progress
-- **Now:** M1 slices 1 `m1-auth` + 2 `m1-roles` READY FOR OWNER (2026-12-23). Next: slice 3 `m1-platform-api`
+- **Now:** M1 slices 1 `m1-auth`, 2 `m1-roles`, 3 `m1-platform-api` READY FOR OWNER (2026-12-23). Next: slice 4 `m1-platform-ui`
 - **Owner decisions pending:** (1) may a principal grant/remove the admin role (now yes, R2.3 same level; security L1)? (2) keep login counters (`last_login_at`, `failed_login_count`) out of the `users` audit log?
 - **Branch:** `feature/m1-auth` (stacked on `feature/phase-0b-foundation` ← `feature/phase-0a-prototype`; nothing pushed, push needs owner)
 - **Blocked on owner:** create root `.env` (needs `JWT_SECRET` ≥ 32 chars, `FSS_APP_PASSWORD`, `FSS_OWNER_PASSWORD`, local values only); without it no API tests/QA can run. Also create `.env.example` at repo root (template in `docs/handoffs/0b-api-skeleton.md`; agents may not write `.env*` files)
@@ -26,7 +26,7 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 - [ ] Phase 3
 
 ## Open items carried forward
-**Before any non-local deploy:** `m1-auth` security M3 per-IP rate limits on login/forgot/reset + invalidate older reset links; L1–L5 and the two re-check lows (dummy hash at startup, login `lock_timeout`), see `docs/handoffs/m1-auth.md`; C2 school from visited host only + trusted host forwarding (see `docs/handoffs/0b-api-client.md`); C4 close `/docs`, `/redoc`, `/openapi.json` outside local; S1/S2 pin CI actions by SHA + `persist-credentials: false`; S4 narrower Makefile export; SecretStr DB URL; Redis password.
+**Before any non-local deploy:** platform: encrypt TOTP secrets at rest (M1), locked-email 429 leak / lock DoS (L2), set `PLATFORM_HOST` (no trailing dot), keep the platform service behind VPN/IP allow-list, CORS explicit origins (see `docs/handoffs/m1-platform-api.md`); add `FSS_PLATFORM_PASSWORD`, `PLATFORM_DATABASE_URL`, `PLATFORM_JWT_SECRET` to `.env.example` (owner); `m1-auth` security M3 per-IP rate limits on login/forgot/reset + invalidate older reset links; L1–L5 and the two re-check lows (dummy hash at startup, login `lock_timeout`), see `docs/handoffs/m1-auth.md`; C2 school from visited host only + trusted host forwarding (see `docs/handoffs/0b-api-client.md`); C4 close `/docs`, `/redoc`, `/openapi.json` outside local; S1/S2 pin CI actions by SHA + `persist-credentials: false`; S4 narrower Makefile export; SecretStr DB URL; Redis password.
 
 **Owner questions:** product name (placeholder `FSS LMS` in `apps/web/lib/platform.ts`); may accountants register students (now yes); may schools read audit history (now no).
 
@@ -35,6 +35,12 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 ---
 
 ## Log (current milestone)
+
+### 2026-12-23: M1 slice 3, Super Admin platform API (`m1-platform-api`)
+- Separate service `app.platform_main` on :8001, DB role `fss_platform` (BYPASSRLS, minimal + column-level grants, no access to password hashes), own JWT secret/audiences; school API mounts no platform routes
+- Super admins (CLI/seed only) with mandatory TOTP; schools list/create/onboard (first admin, Main Campus, roles, session, plan)/branding/suspend/reactivate; plans + per-school module overrides; flags off → pilot → general → retired; append-only `platform_audit_log` (incl. failed logins). Migrations 0006, 0007
+- Pipeline: backend → security PASS (L1 column grants, M2 secret check, L3 reserved names, L4 failed-login audit fixed; re-check PASS) → qa **READY FOR OWNER** (api 131, web 73, e2e 89, API-mode e2e 33 + 2 skipped)
+- Dev super admin `super@fss.localhost` / `fss-dev-super-2026`; TOTP code: `cd apps/api && python -m scripts.platform_admin totp super@fss.localhost`
 
 ### 2026-12-23: M1 slice 2, roles + branches + sessions (`m1-roles`)
 - Migration 0005: `roles`, `role_permissions`, `user_roles` (branch_id NULL = all), `academic_sessions` (one current), `branches.is_active`; `users` audit with `password_hash` redacted

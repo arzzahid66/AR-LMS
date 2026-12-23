@@ -7,8 +7,8 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "generate": "openapi-typescript openapi.json --output src/schema.d.ts",
-    "check": "openapi-typescript openapi.json --output src/schema.d.ts --check"
+    "generate": "openapi-typescript openapi.json --output src/schema.d.ts && openapi-typescript openapi-platform.json --output src/schema-platform.d.ts",
+    "check": "openapi-typescript openapi.json --output src/schema.d.ts --check && openapi-typescript openapi-platform.json --output src/schema-platform.d.ts --check"
   },
   "dependencies": {
     "openapi-fetch": "0.17.0"

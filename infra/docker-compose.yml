@@ -10,6 +10,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
       FSS_OWNER_PASSWORD: ${FSS_OWNER_PASSWORD:?set in .env}
       FSS_APP_PASSWORD: ${FSS_APP_PASSWORD:?set in .env}
+      FSS_PLATFORM_PASSWORD: ${FSS_PLATFORM_PASSWORD:?set in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./postgres/init:/docker-entrypoint-initdb.d:ro
@@ -78,6 +79,34 @@ services:
     healthcheck:
       test:
         ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # Super Admin service (RULES R9): its own process, role, JWT secret and port; never behind a
+  # school's host. Connects straight to Postgres as fss_platform (PgBouncer only knows fss_app).
+  platform:
+    build: ../apps/api
+    command:
+      [
+        "/opt/venv/bin/uvicorn", "app.platform_main:app", "--host", "0.0.0.0", "--port", "8001",
+        "--reload",
+      ]
+    environment:
+      PLATFORM_DATABASE_URL: postgresql+asyncpg://fss_platform:${FSS_PLATFORM_PASSWORD}@postgres:5432/fss
+      PLATFORM_JWT_SECRET: ${PLATFORM_JWT_SECRET:?set in .env}
+      APP_ENV: local
+      WATCHFILES_FORCE_POLLING: "true"
+    volumes:
+      - ../apps/api:/app
+    ports:
+      - "127.0.0.1:${PLATFORM_HOST_PORT:-8001}:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health')"]
       interval: 3s
       timeout: 3s
       retries: 20

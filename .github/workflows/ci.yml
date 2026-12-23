@@ -29,10 +29,13 @@ jobs:
       PGPASSWORD: ci-superuser
       FSS_OWNER_PASSWORD: ci-owner
       FSS_APP_PASSWORD: ci-app
+      FSS_PLATFORM_PASSWORD: ci-platform
       MIGRATION_DATABASE_URL: postgresql+asyncpg://fss_owner:ci-owner@localhost:5432/fss
       # CI has no PgBouncer: the app role connects to Postgres directly.
       DATABASE_URL: postgresql+asyncpg://fss_app:ci-app@localhost:5432/fss
       JWT_SECRET: ci-only-jwt-secret-not-used-anywhere-else
+      PLATFORM_DATABASE_URL: postgresql+asyncpg://fss_platform:ci-platform@localhost:5432/fss
+      PLATFORM_JWT_SECRET: ci-only-platform-jwt-secret-different-from-school
     steps:
       - uses: actions/checkout@v5
         with:
