@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PoweredBy } from "@/components/powered-by";
 import { Button } from "@/components/ui/button";
@@ -5,6 +6,7 @@ import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { requireUser } from "@/lib/auth/api";
 import { logout } from "@/lib/auth/actions";
 import { getT } from "@/lib/i18n";
+import { settingsItems } from "@/lib/school/permissions";
 import { getCurrentTenant, isApiMode } from "@/lib/tenant";
 
 // API mode (M1 slice 1): the signed-in landing page, from GET /auth/me. Role areas come in slice 2.
@@ -33,6 +35,14 @@ export default async function HomePage() {
         <Card>
           <CardTitle>{t("auth.home.signedInAs", { username: me.username })}</CardTitle>
           <CardDescription>{t("auth.home.menusSoon")}</CardDescription>
+          {settingsItems(me.permissions).length > 0 ? (
+            <Link
+              href="/admin/settings"
+              className="mt-4 flex min-h-11 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90"
+            >
+              {t("sch.home.settings")}
+            </Link>
+          ) : null}
           <a
             href="/change-password"
             className="mt-4 flex min-h-11 items-center justify-center rounded-md border px-4 text-sm font-medium hover:bg-muted"

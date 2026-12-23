@@ -17,8 +17,11 @@ export function AppShell({
   school,
   admin,
   signOutAction,
+  menu,
   children,
 }: {
+  /** API-mode school area: a menu built from the user's permissions instead of the role menu. */
+  menu?: { href: string; label: string }[];
   role: Role;
   school: ShellTenant | null;
   /** API-mode platform console: the signed-in super admin's email (sign out uses the platform action). */
@@ -28,10 +31,12 @@ export function AppShell({
   children: ReactNode;
 }) {
   const t = getT();
-  const items = navFor(role, school ? enabledModules(school) : [], isApiMode()).map((item) => ({
-    href: item.href,
-    label: t(item.labelKey),
-  }));
+  const items =
+    menu ??
+    navFor(role, school ? enabledModules(school) : [], isApiMode()).map((item) => ({
+      href: item.href,
+      label: t(item.labelKey),
+    }));
   const title = school ? school.tenant.name : t("shell.platformConsole");
 
   return (

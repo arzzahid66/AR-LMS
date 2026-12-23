@@ -8,8 +8,8 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 
 ## Current status
 - **Phase:** 1, M1 (auth, roles, branches + Super Admin v1): in progress
-- **Now:** M1 slices 1–4 (`m1-auth`, `m1-roles`, `m1-platform-api`, `m1-platform-ui`) READY FOR OWNER (2026-12-23). Next: slice 5 `m1-school-ui`
-- **Owner decisions pending:** (1) may a principal grant/remove the admin role (now yes, R2.3 same level; security L1)? (2) keep login counters (`last_login_at`, `failed_login_count`) out of the `users` audit log?
+- **Now:** all 5 M1 slices READY FOR OWNER (2026-12-23). Next: owner reviews M1 → PR `feature/m1-auth` → `main` (owner merges) → testing deploy (Vercel + Neon) → M2
+- **Owner decisions pending:** (1) may a principal grant/remove the admin role (now yes, R2.3 same level; security L1)? (2) keep login counters (`last_login_at`, `failed_login_count`) out of the `users` audit log? (3) should branch-scoped staff with `users.view` see only their branch's users, and should phones be masked (R8)? (now: whole school, unmasked; `m1-school-ui` security L3)
 - **Branch:** `feature/m1-auth` (stacked on `feature/phase-0b-foundation` ← `feature/phase-0a-prototype`; nothing pushed, push needs owner)
 - **Blocked on owner:** create root `.env` (needs `JWT_SECRET` ≥ 32 chars, `FSS_APP_PASSWORD`, `FSS_OWNER_PASSWORD`, local values only); without it no API tests/QA can run. Also create `.env.example` at repo root (template in `docs/handoffs/0b-api-skeleton.md`; agents may not write `.env*` files)
 
@@ -30,11 +30,16 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 
 **Owner questions:** product name (placeholder `FSS LMS` in `apps/web/lib/platform.ts`); may accountants register students (now yes); may schools read audit history (now no).
 
-**Later (non-blocking):** slice 3 must call `seed_system_roles` when creating a school (+ test); seeded accountant lacks `branches.view` (slice 5 menus); `make seed` doesn't reset dev users' password/lock (optional backend change); delete untracked `apps/web/pw.manual.tmp.config.ts` (QA temp file; agents can't `rm`); `pnpm e2e:api` webServer timeout (240 s) too short on this machine; API-mode e2e can't run twice in a row (locks `city-grammar/principal`, changes dev passwords, creates schools/plans/flags the API can't delete): needs a dev reset script; spec 05 failed once at the TOTP step (not reproduced); delete unused `apps/web/components/area-home.tsx`; `/health/db` timeout when Postgres is down behind PgBouncer; platform audit log for module/flag changes (M1 slice 3); a11y notes in `0a-*` handoffs.
+**Later (non-blocking):** slice 3 must call `seed_system_roles` when creating a school (+ test); `m1-school-ui` lows (cap unknown API error text; per-permission branch scope; user display name, `/users` paging, single-session GET); e2e leaves "E2E …" branches/roles/sessions in al-noor (SQL DELETE blocked by `audit_stamp`; current session is an E2E one); `make seed` doesn't reset dev users' password/lock (optional backend change); delete untracked `apps/web/pw.manual.tmp.config.ts` (QA temp file; agents can't `rm`); `pnpm e2e:api` webServer timeout (240 s) too short on this machine; API-mode e2e can't run twice in a row (locks `city-grammar/principal`, changes dev passwords, creates schools/plans/flags the API can't delete): needs a dev reset script; spec 05 failed once at the TOTP step (not reproduced); delete unused `apps/web/components/area-home.tsx`; `/health/db` timeout when Postgres is down behind PgBouncer; platform audit log for module/flag changes (M1 slice 3); a11y notes in `0a-*` handoffs.
 
 ---
 
 ## Log (current milestone)
+
+### 2026-12-23: M1 slice 5, school settings screens (`m1-school-ui`)
+- `/admin/settings`: users (create with one-time temp password, roles per branch, disable/enable), roles (permission matrix, system roles locked), branches, academic sessions (set current); menus/buttons from `/auth/me` permissions, branch pickers from `allowed_branch_ids`; API mode only (mock prototype unchanged)
+- Pipeline: frontend → pwa-mobile PASS (spec 07, 360–1280) → security PASS (lows: raw unknown API error text, branch picker uses all-permission scope, `GET /users` not branch-limited) → qa **READY FOR OWNER** (api 131, web 93, e2e 89, API-mode e2e 74 + 3 skipped; specs 06–08)
+- API gaps for later: no user display name, `/users` not paged, no single-session GET, per-permission branch scope in `/auth/me`
 
 ### 2026-12-23: M1 slice 4, Super Admin console (`m1-platform-ui`)
 - Console wired to the platform API: 2-step login (password + TOTP), schools list/create (temp password shown once)/detail, plans + modules, flags, suspend/reactivate, audit log; own cookies (`Path=/platform`, SameSite=Strict)
