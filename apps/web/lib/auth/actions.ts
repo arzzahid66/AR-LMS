@@ -15,6 +15,7 @@ import { REFRESH_COOKIE } from "@/lib/auth/cookies";
 import type { AuthFormState } from "@/lib/auth/form-state";
 import { PASSWORD_MAX, PASSWORD_MIN, apiErrorKey, changePasswordSchema, fieldErrors, forgotSchema, loginSchema, resetPasswordSchema } from "@/lib/auth/schemas";
 import { getT } from "@/lib/i18n";
+import { isForwardedAction, isPlatformRequest } from "@/lib/platform/request";
 import { isApiMode } from "@/lib/tenant";
 
 // API-mode auth actions (M1). Mock mode keeps the role buttons (lib/auth-actions.ts) and refuses these.
@@ -27,12 +28,12 @@ const field = (formData: FormData, name: string) => {
 
 const LIMITS = { min: String(PASSWORD_MIN), max: String(PASSWORD_MAX) };
 
-function requireApiMode() {
-  if (!isApiMode()) redirect("/login");
+async function requireApiMode() {
+  if (!isApiMode() || (await isPlatformRequest()) || (await isForwardedAction())) redirect("/login");
 }
 
 export async function login(_prev: AuthFormState, formData: FormData): Promise<AuthFormState> {
-  requireApiMode();
+  await requireApiMode();
   const t = getT();
   const parsed = loginSchema(t).safeParse({ username: field(formData, "username"), password: field(formData, "password") });
   const values = { username: field(formData, "username") };
@@ -55,7 +56,7 @@ export async function login(_prev: AuthFormState, formData: FormData): Promise<A
 }
 
 export async function logout(): Promise<void> {
-  requireApiMode();
+  await requireApiMode();
   const refresh = (await cookies()).get(REFRESH_COOKIE)?.value;
   try {
     // Revokes the refresh token on the API. The access token dies on its own within 15 minutes.
@@ -69,7 +70,7 @@ export async function logout(): Promise<void> {
 }
 
 export async function changePassword(_prev: AuthFormState, formData: FormData): Promise<AuthFormState> {
-  requireApiMode();
+  await requireApiMode();
   const t = getT();
   const me = await requireUser("/change-password", { allowMustChange: true });
   const parsed = changePasswordSchema(t, me.username).safeParse({
@@ -101,7 +102,7 @@ export async function changePassword(_prev: AuthFormState, formData: FormData): 
 }
 
 export async function forgotPassword(_prev: AuthFormState, formData: FormData): Promise<AuthFormState> {
-  requireApiMode();
+  await requireApiMode();
   const t = getT();
   const parsed = forgotSchema(t).safeParse({ username: field(formData, "username") });
   const values = { username: field(formData, "username") };
@@ -118,7 +119,7 @@ export async function forgotPassword(_prev: AuthFormState, formData: FormData): 
 }
 
 export async function resetPassword(_prev: AuthFormState, formData: FormData): Promise<AuthFormState> {
-  requireApiMode();
+  await requireApiMode();
   const t = getT();
   const parsed = resetPasswordSchema(t).safeParse({
     token: field(formData, "token"),

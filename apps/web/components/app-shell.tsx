@@ -6,15 +6,29 @@ import { signOut } from "@/lib/auth-actions";
 import { getT } from "@/lib/i18n";
 import { navFor } from "@/lib/nav";
 import type { Role } from "@/lib/roles";
-import { enabledModules, type ShellTenant } from "@/lib/tenant";
+import { enabledModules, isApiMode, type ShellTenant } from "@/lib/tenant";
 
 // Platform console uses neutral colours, never a school's brand.
 const NEUTRAL_THEME = { "--primary": "#171717", "--primary-foreground": "#ffffff" } as CSSProperties;
 
 /** Header + role menu (sidebar on desktop, scrollable row on phones). `school` null = platform console. */
-export function AppShell({ role, school, children }: { role: Role; school: ShellTenant | null; children: ReactNode }) {
+export function AppShell({
+  role,
+  school,
+  admin,
+  signOutAction,
+  children,
+}: {
+  role: Role;
+  school: ShellTenant | null;
+  /** API-mode platform console: the signed-in super admin's email (sign out uses the platform action). */
+  admin?: string;
+  /** Sign-out action override (the console passes the platform one, so school pages never bundle it). */
+  signOutAction?: () => Promise<void>;
+  children: ReactNode;
+}) {
   const t = getT();
-  const items = navFor(role, school ? enabledModules(school) : []).map((item) => ({
+  const items = navFor(role, school ? enabledModules(school) : [], isApiMode()).map((item) => ({
     href: item.href,
     label: t(item.labelKey),
   }));
@@ -29,9 +43,9 @@ export function AppShell({ role, school, children }: { role: Role; school: Shell
         ) : null}
         <div className="min-w-0 flex-1">
           <p className="truncate text-base font-semibold leading-tight">{title}</p>
-          <p className="truncate text-xs opacity-90">{t("shell.signedInAs", { role: t(`role.${role}`) })}</p>
+          <p className="truncate text-xs opacity-90">{admin ?? t("shell.signedInAs", { role: t(`role.${role}`) })}</p>
         </div>
-        <form action={signOut}>
+        <form action={signOutAction ?? signOut}>
           <Button type="submit" variant="ghost" className="px-3 text-primary-foreground hover:bg-white/15">
             {t("shell.signOut")}
           </Button>

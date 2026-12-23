@@ -33,9 +33,10 @@ export function AuthInput({
   label,
   error,
   hint,
+  id: customId,
   ...props
 }: { name: string; label: string; error?: string; hint?: string } & InputHTMLAttributes<HTMLInputElement>) {
-  const id = `auth-${name}`;
+  const id = customId ?? `auth-${name}`; // pass `id` when one page has several forms with the same field name
   return (
     <FormField id={id} label={label} error={error} hint={hint}>
       <input name={name} className={fieldClass} {...fieldAria(id, error)} {...props} />

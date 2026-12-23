@@ -1,13 +1,16 @@
 import Link from "next/link";
 import { StatusBadge } from "@/components/platform/status-badge";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
+import { ApiHome } from "@/components/platform/api-home";
 import { getT } from "@/lib/i18n";
+import { isApiMode } from "@/lib/tenant";
 import { mockFeatureFlags, mockPlatformSchools } from "@/mocks/platform";
 import type { TenantStatus } from "@/mocks/tenants";
 
 const STATUSES: TenantStatus[] = ["active", "trial", "suspended"];
 
 export default function PlatformHomePage() {
+  if (isApiMode()) return <ApiHome />;
   const t = getT();
   const schools = mockPlatformSchools;
   const inPilot = mockFeatureFlags.filter((f) => f.stage === "pilot").length;

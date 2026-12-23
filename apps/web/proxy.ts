@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { refreshPair } from "@/lib/auth/api";
 import { ACCESS_COOKIE, AUTH_COOKIES, REFRESH_COOKIE, clearedCookies, cookieSecure, tokenCookies } from "@/lib/auth/cookies";
+import { isPlatformHost, isPlatformPath } from "@/lib/platform/host";
 import { ROLE_COOKIE } from "@/lib/roles";
 import { SCHOOL_COOKIE, findTenant, isApiMode, schoolSlug } from "@/lib/tenant";
 
@@ -11,6 +12,17 @@ import { SCHOOL_COOKIE, findTenant, isApiMode, schoolSlug } from "@/lib/tenant";
 // prefetches can't be detected here. Links that carry `?school=` must be plain <a> (app/login/page.tsx).
 // This check covers browser prefetches (Purpose / Sec-Purpose headers).
 export async function proxy(request: NextRequest) {
+  if (isApiMode()) {
+    // RULES R9: the Super Admin console lives only on PLATFORM_HOST, and that host serves nothing else.
+    // Anything else is a plain 404 (rewrite to a path that does not exist). No school cookie logic on the platform host.
+    const onPlatform = isPlatformHost(request.headers.get("host"));
+    if (onPlatform && request.nextUrl.pathname === "/") {
+      // Absolute URL (a relative Location throws in Next). Host already matched PLATFORM_HOST above; scheme from the request URL.
+      return NextResponse.redirect(`${request.nextUrl.protocol}//${request.headers.get("host")}/platform`, 307);
+    }
+    if (isPlatformPath(request.nextUrl.pathname) !== onPlatform) return notFoundResponse(request);
+    if (onPlatform) return NextResponse.next();
+  }
   const slug = request.nextUrl.searchParams.get("school");
   if (isPrefetch(request)) return NextResponse.next();
   if (slug === null) return isApiMode() ? refreshIfNeeded(request) : NextResponse.next();
@@ -24,6 +36,13 @@ export async function proxy(request: NextRequest) {
     for (const name of AUTH_COOKIES) response.cookies.delete(name); // tokens belong to one school
   }
   return response;
+}
+
+function notFoundResponse(request: NextRequest) {
+  const url = request.nextUrl.clone();
+  url.pathname = "/__not_found";
+  url.search = "";
+  return NextResponse.rewrite(url, { status: 404 });
 }
 
 // API mode: the access cookie expires a minute before the token. When it is gone but the refresh

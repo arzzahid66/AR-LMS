@@ -3,6 +3,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { ROLE_COOKIE, ROLE_HOME, isRole } from "@/lib/roles";
+import { isForwardedAction, isPlatformRequest } from "@/lib/platform/request";
 import { isApiMode } from "@/lib/tenant";
 
 // Prototype mock login: no password, just the chosen role. Mock mode only: in API mode the real
@@ -15,6 +16,7 @@ export async function signIn(formData: FormData) {
 }
 
 export async function signOut() {
+  if ((await isPlatformRequest()) || (await isForwardedAction())) redirect("/login");
   (await cookies()).delete(ROLE_COOKIE);
   redirect("/login");
 }

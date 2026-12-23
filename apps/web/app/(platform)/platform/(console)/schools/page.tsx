@@ -1,9 +1,15 @@
 import { SchoolsList, type SchoolRow } from "@/components/platform/schools-list";
+import { ApiSchools } from "@/components/platform/api-schools";
 import { getT } from "@/lib/i18n";
+import { isApiMode } from "@/lib/tenant";
 import { mockPlatformSchools, planName } from "@/mocks/platform";
 
 // Planned API: GET /platform/tenants (one row per school, with plan and usage).
-export default function SchoolsPage() {
+export default async function SchoolsPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; offset?: string }> }) {
+  if (isApiMode()) {
+    const { q, status, offset } = await searchParams;
+    return <ApiSchools q={(q ?? "").slice(0, 100)} status={status ?? ""} offset={Math.max(0, Math.floor(Number(offset)) || 0)} />;
+  }
   const t = getT();
   const rows: SchoolRow[] = mockPlatformSchools.map((s) => ({
     slug: s.tenant.slug,

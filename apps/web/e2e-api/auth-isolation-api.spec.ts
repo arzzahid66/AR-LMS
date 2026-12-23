@@ -21,10 +21,18 @@ async function signIn(page: Page, slug: string, username: string, password = SEE
 }
 
 test("signed out: protected pages go to login", async ({ page }) => {
-  for (const path of ["/home", "/change-password", "/admin", "/teacher", "/parent", "/platform"]) {
+  for (const path of ["/home", "/change-password", "/admin", "/teacher", "/parent"]) {
     await page.goto(`${path}?school=al-noor`);
     await expect(page, path).toHaveURL(/\/login/);
     await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  }
+});
+
+test("the Super Admin console is not served on a school host (404)", async ({ page }) => {
+  for (const path of ["/platform", "/platform/login", "/platform/schools"]) {
+    const res = await page.goto(`${path}?school=al-noor`);
+    expect(res?.status(), path).toBe(404);
+    await expect(page.getByText("Page not found")).toBeVisible();
   }
 });
 
