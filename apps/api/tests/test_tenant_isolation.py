@@ -3,6 +3,7 @@
 If any of these fail, two schools can see or change each other's data. Do not skip them.
 """
 
+from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -25,6 +26,20 @@ APP_READABLE = (
     "role_permissions",
     "user_roles",
     "academic_sessions",
+)
+# Academics tables (M2): empty after fixtures, filled per school by the test below.
+ACADEMICS_TABLES = (
+    "number_sequences",
+    "classes",
+    "subjects",
+    "staff",
+    "sections",
+    "class_subjects",
+    "families",
+    "guardians",
+    "students",
+    "student_guardians",
+    "enrollments",
 )
 # Auth token tables: empty after fixtures, filled per school by the token test below.
 TOKEN_TABLES = ("refresh_tokens", "password_reset_tokens")
@@ -79,6 +94,86 @@ async def test_auth_token_tables_are_isolated(
         assert await _ids(app_engine, None, table) == set(), table
         assert await _ids(app_engine, a.id, table) == {a.id}, table
         assert await _ids(app_engine, b.id, table) == {b.id}, table
+
+
+async def test_academics_tables_are_isolated(
+    app_engine: AsyncEngine, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    for school in two_schools:
+        async with owner_engine.begin() as conn:
+            await set_context(conn, school.id, TEST_USER_ID)
+
+            def q(sql: str, **p: object) -> Any:
+                return conn.execute(text(sql), p)
+
+            await q("INSERT INTO number_sequences (key, last_value) VALUES ('x', 1)")
+            await q("INSERT INTO subjects (name) VALUES ('Math')")
+            await q("INSERT INTO families (family_no) VALUES ('FAM-1')")
+            cls = (
+                await q(
+                    "INSERT INTO classes (branch_id, name) VALUES (:b, 'Grade 1') RETURNING id",
+                    b=school.branch_ids[0],
+                )
+            ).scalar_one()
+            staff = (
+                await q(
+                    "INSERT INTO staff (branch_id, employee_no, name)"
+                    " VALUES (:b, 'E1', 'T') RETURNING id",
+                    b=school.branch_ids[0],
+                )
+            ).scalar_one()
+            sec = (
+                await q(
+                    "INSERT INTO sections (class_id, name, class_teacher_id)"
+                    " VALUES (:c, 'A', :t) RETURNING id",
+                    c=cls,
+                    t=staff,
+                )
+            ).scalar_one()
+            await q(
+                "INSERT INTO class_subjects (class_id, subject_id) SELECT :c, id FROM subjects",
+                c=cls,
+            )
+            fam = (await q("SELECT id FROM families")).scalar_one()
+            g = (
+                await q(
+                    "INSERT INTO guardians (family_id, first_name, relation)"
+                    " VALUES (:f, 'G', 'father') RETURNING id",
+                    f=fam,
+                )
+            ).scalar_one()
+            st = (
+                await q(
+                    "INSERT INTO students (branch_id, admission_no, family_id, first_name)"
+                    " VALUES (:b, 'A-1', :f, 'S') RETURNING id",
+                    b=school.branch_ids[0],
+                    f=fam,
+                )
+            ).scalar_one()
+            await q(
+                "INSERT INTO student_guardians (student_id, guardian_id) VALUES (:s, :g)",
+                s=st,
+                g=g,
+            )
+            await q(
+                "INSERT INTO enrollments (student_id, session_id, section_id)"
+                " SELECT :s, id, :sec FROM academic_sessions",
+                s=st,
+                sec=sec,
+            )
+    a, b = two_schools
+    for table in ACADEMICS_TABLES:
+        assert await _ids(app_engine, None, table) == set(), table
+        assert await _ids(app_engine, a.id, table) == {a.id}, table
+        assert await _ids(app_engine, b.id, table) == {b.id}, table
+    # A row can't point at another school's row, even by id (composite FK).
+    with pytest.raises(DBAPIError):
+        async with owner_engine.begin() as conn:
+            await set_context(conn, a.id, TEST_USER_ID)
+            await conn.execute(
+                text("INSERT INTO classes (branch_id, name) VALUES (:b, 'Sneaky')"),
+                {"b": b.branch_ids[0]},
+            )
 
 
 async def test_cannot_update_other_tenants_rows(

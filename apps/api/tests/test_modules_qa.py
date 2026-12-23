@@ -15,6 +15,6 @@ async def test_unregistered_module_key_is_404(
 ) -> None:
     a, _ = two_schools
     await _set_module(owner_engine, a, "transport", True)  # typo / future key, enabled in the DB
-    for path in ("/api/v1/transport", "/api/v1/nope", "/api/v1/students/x"):
+    for path in ("/api/v1/transport", "/api/v1/nope", "/api/v1/students/x/y/z"):
         resp = await client.get(path, headers={"Host": a.host})
         assert resp.status_code == 404, path

@@ -8,10 +8,13 @@ only matter while the module is enabled for the school (the module router guard 
 CORE_AREAS = ("users", "roles", "branches", "sessions", "settings")
 # Must match app.modules.REGISTRY keys (a test checks this; core can't import modules).
 MODULE_AREAS = ("students", "attendance", "fees", "announcements")
+# Permission areas that live inside a module: area -> the module that must be on.
+# (`students.*` is both an area and the module key; academics and staff ride on it.)
+AREA_MODULE = {"academics": "students", "staff": "students"}
 ACTIONS = ("view", "manage")
 
 PERMISSIONS: tuple[str, ...] = tuple(
-    f"{area}.{action}" for area in (*CORE_AREAS, *MODULE_AREAS) for action in ACTIONS
+    f"{area}.{action}" for area in (*CORE_AREAS, *MODULE_AREAS, *AREA_MODULE) for action in ACTIONS
 )
 PERMISSION_SET = frozenset(PERMISSIONS)
 
@@ -25,12 +28,23 @@ ADMIN_KEY = "admin"  # always holds every permission, never editable (R2.2)
 SYSTEM_ROLES: dict[str, tuple[str, tuple[str, ...]]] = {
     "admin": ("Administrator", PERMISSIONS),
     "principal": ("Principal", PERMISSIONS),
-    "accountant": ("Accountant", ("fees.view", "fees.manage", "students.view")),
-    "teacher": ("Teacher", ("attendance.view", "attendance.manage", "students.view")),
+    "accountant": ("Accountant", ("fees.view", "fees.manage", "students.view", "academics.view")),
+    "teacher": (
+        "Teacher",
+        ("attendance.view", "attendance.manage", "students.view", "academics.view"),
+    ),
     "parent": ("Parent", ()),
     "student": ("Student", ()),
 }
 
 
+def permission_module(key: str) -> str | None:
+    """The module a permission depends on (None for core permissions)."""
+    area = key.split(".", 1)[0]
+    if area in AREA_MODULE:
+        return AREA_MODULE[area]
+    return area if area in MODULE_AREAS else None
+
+
 def is_module_permission(key: str) -> bool:
-    return key.split(".", 1)[0] in MODULE_AREAS
+    return permission_module(key) is not None

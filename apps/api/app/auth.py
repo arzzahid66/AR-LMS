@@ -23,7 +23,7 @@ from app.core.passwords import (
     password_problem,
     verify_password_async,
 )
-from app.core.permissions import is_module_permission
+from app.core.permissions import permission_module
 from app.core.rbac import load_access
 from app.core.schemas import TENANT_ERRORS, UNAUTHORIZED, ApiError
 from app.core.tenancy import (
@@ -293,7 +293,7 @@ async def me(db: PasswordChangeTenantDB) -> Me:
     permissions = sorted(
         p
         for p in access.all_permissions()
-        if not is_module_permission(p) or p.split(".", 1)[0] in enabled
+        if (permission_module(p) or "") in enabled or permission_module(p) is None
     )
     scope = access.allowed_branch_ids()
     return Me(

@@ -1,19 +1,14 @@
-"""students module (real endpoints arrive in M2). Until then one placeholder endpoint shows
-that the module is mounted and guarded: 200 when on for the school, 403 when off."""
-
-from typing import Annotated
-
-from fastapi import APIRouter
+"""students module: academics structure (classes, sections, subjects), students with their
+guardians and families, enrollment, and basic staff. Gated by module `students`; permission
+areas students.*, academics.*, staff.*."""
 
 from app.core.modules import Module
-from app.core.rbac import Access, guard
+from app.modules.students import academics, people, staff
 
-router = APIRouter(tags=["students"])
-
-
-@router.get("")
-async def module_info(_: Annotated[Access, guard("students.view")]) -> dict[str, str]:
-    return {"module": "students"}
-
+router = people.router  # owns the empty path (list/create) and the static /families, /guardians
+# Order matters: `/{student_id}` routes go last so they never shadow the static paths.
+router.include_router(academics.router)
+router.include_router(staff.router)
+router.include_router(people.item_router)
 
 module = Module(key="students", router=router)

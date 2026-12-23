@@ -10,6 +10,7 @@ RLS (forced, also for the owner) and the audit triggers apply as usual.
 import asyncio
 import json
 import os
+from datetime import date
 from typing import Any
 
 from argon2 import PasswordHasher
@@ -95,6 +96,255 @@ SCHOOLS: list[dict[str, Any]] = [
         ],
     },
 ]
+
+
+BOYS = [
+    "Ahmed",
+    "Ali",
+    "Hamza",
+    "Usman",
+    "Bilal",
+    "Hassan",
+    "Zain",
+    "Faizan",
+    "Talha",
+    "Saad",
+    "Omar",
+    "Ibrahim",
+    "Danish",
+    "Arslan",
+    "Haris",
+]
+GIRLS = [
+    "Ayesha",
+    "Fatima",
+    "Zainab",
+    "Maryam",
+    "Hira",
+    "Sana",
+    "Amna",
+    "Noor",
+    "Iqra",
+    "Mehwish",
+    "Laiba",
+    "Areeba",
+    "Khadija",
+    "Rabia",
+    "Sidra",
+]
+FATHERS = [
+    "Muhammad Aslam",
+    "Imran Khan",
+    "Tariq Mehmood",
+    "Shahid Iqbal",
+    "Naveed Akhtar",
+    "Rashid Ali",
+    "Kamran Butt",
+    "Zafar Hussain",
+    "Asif Raza",
+    "Javed Ahmad",
+    "Khalid Mahmood",
+    "Irfan Malik",
+    "Waseem Abbas",
+    "Sajid Hussain",
+    "Nadeem Qureshi",
+]
+SURNAMES = [
+    "Aslam",
+    "Khan",
+    "Mehmood",
+    "Iqbal",
+    "Akhtar",
+    "Ali",
+    "Butt",
+    "Hussain",
+    "Raza",
+    "Ahmad",
+    "Mahmood",
+    "Malik",
+    "Abbas",
+    "Hussain",
+    "Qureshi",
+]
+SUBJECTS = [
+    ("English", "ENG"),
+    ("Urdu", "URD"),
+    ("Mathematics", "MTH"),
+    ("Science", "SCI"),
+    ("Islamiyat", "ISL"),
+    ("Social Studies", "SST"),
+]
+
+
+async def seed_academics(conn: Any, branch_id: str) -> None:
+    """Demo academics for al-noor (Main Campus): 2 classes x 2 sections, 30 students with
+    guardians (some siblings share a family) and a class teacher linked to the `teacher`
+    login. Skipped when the school already has students (idempotent)."""
+    if (await conn.execute(text("SELECT count(*) FROM students"))).scalar_one():
+        return
+    await conn.execute(
+        text(
+            "INSERT INTO academic_sessions (name, starts_on, ends_on, is_current)"
+            " VALUES ('2026-27', '2026-04-01', '2027-03-31', true) ON CONFLICT DO NOTHING"
+        )
+    )
+    session_id = (
+        await conn.execute(text("SELECT id FROM academic_sessions WHERE is_current"))
+    ).scalar_one()
+    for name, code in SUBJECTS:
+        await conn.execute(
+            text("INSERT INTO subjects (name, code) VALUES (:n, :c) ON CONFLICT DO NOTHING"),
+            {"n": name, "c": code},
+        )
+    teacher_user = (
+        await conn.execute(text("SELECT id FROM users WHERE lower(username) = 'teacher'"))
+    ).scalar_one()
+    staff_rows = [
+        ("EMP-0001", "Nadia Iqbal", "Class Teacher", "0300-5551001", teacher_user),
+        ("EMP-0002", "Farhan Siddiqui", "Class Teacher", "0301-5551002", None),
+        ("EMP-0003", "Saima Rehman", "Subject Teacher", "0302-5551003", None),
+    ]
+    staff_ids = []
+    for no, name, designation, phone, user_id in staff_rows:
+        staff_ids.append(
+            (
+                await conn.execute(
+                    text(
+                        "INSERT INTO staff (user_id, branch_id, employee_no, name, designation,"
+                        " phone, joined_on) VALUES (:u, :b, :no, :n, :d, :p, '2024-04-01')"
+                        " RETURNING id"
+                    ),
+                    {
+                        "u": user_id,
+                        "b": branch_id,
+                        "no": no,
+                        "n": name,
+                        "d": designation,
+                        "p": phone,
+                    },
+                )
+            ).scalar_one()
+        )
+    sections: list[Any] = []  # (section_id, name)
+    for order, class_name in ((5, "Grade 5"), (6, "Grade 6")):
+        class_id = (
+            await conn.execute(
+                text(
+                    "INSERT INTO classes (branch_id, name, level_order) VALUES (:b, :n, :o)"
+                    " RETURNING id"
+                ),
+                {"b": branch_id, "n": class_name, "o": order},
+            )
+        ).scalar_one()
+        await conn.execute(
+            text("INSERT INTO class_subjects (class_id, subject_id) SELECT :c, id FROM subjects"),
+            {"c": class_id},
+        )
+        for sec_name in ("A", "B"):
+            teacher = staff_ids[len(sections)] if len(sections) < 2 else None
+            section_id = (
+                await conn.execute(
+                    text(
+                        "INSERT INTO sections (class_id, name, capacity, class_teacher_id)"
+                        " VALUES (:c, :n, 40, :t) RETURNING id"
+                    ),
+                    {"c": class_id, "n": sec_name, "t": teacher},
+                )
+            ).scalar_one()
+            sections.append((section_id, sec_name))
+    family_ids: list[str] = []
+    rolls: dict[Any, int] = dict.fromkeys([sid for sid, _ in sections], 0)
+    for i in range(30):
+        # every 5th student is the younger sibling of the previous one (same family)
+        sibling = i % 5 == 4
+        girl = i % 2 == 1
+        if not sibling:
+            n = len(family_ids) + 1
+            fam_phone = f"03{(i % 4) + 0}{i % 10}-55{i:05d}"
+            family_id = (
+                await conn.execute(
+                    text(
+                        "INSERT INTO families (family_no, primary_phone, address)"
+                        " VALUES (:no, :p, :a) RETURNING id"
+                    ),
+                    {
+                        "no": f"FAM-{n:05d}",
+                        "p": fam_phone,
+                        "a": f"House {10 + i}, Model Town, Lahore",
+                    },
+                )
+            ).scalar_one()
+            family_ids.append(family_id)
+            father = FATHERS[(n - 1) % len(FATHERS)]
+            guardians: list[tuple[str, str, str, str | None, bool]] = [
+                (father.split(" ", 1)[0], father.split(" ", 1)[1], "father", fam_phone, True),
+                (GIRLS[(n + 3) % len(GIRLS)], father.split(" ", 1)[1], "mother", None, False),
+            ]
+            for g_first, g_last, relation, g_phone, _primary in guardians:
+                await conn.execute(
+                    text(
+                        "INSERT INTO guardians (family_id, first_name, last_name, relation,"
+                        " phone) VALUES (:f, :fn, :ln, :r, :p)"
+                    ),
+                    {
+                        "f": family_id,
+                        "fn": g_first,
+                        "ln": g_last,
+                        "r": relation,
+                        "p": g_phone,
+                    },
+                )
+        else:
+            family_id = family_ids[-1]
+        surname = SURNAMES[(len(family_ids) - 1) % len(SURNAMES)]
+        given_name = (GIRLS if girl else BOYS)[i % 15]
+        section_id = sections[i % 4][0]
+        student_id = (
+            await conn.execute(
+                text(
+                    "INSERT INTO students (branch_id, admission_no, family_id, first_name,"
+                    " last_name, dob, gender, religion, nationality, admitted_on)"
+                    " VALUES (:b, :no, :f, :fn, :ln, :dob, :g, 'Islam', 'Pakistani', '2024-04-01')"
+                    " RETURNING id"
+                ),
+                {
+                    "b": branch_id,
+                    "no": f"STU-{i + 1:06d}",
+                    "f": family_id,
+                    "fn": given_name,
+                    "ln": surname,
+                    "dob": date(2014 - (i % 2), (i % 12) + 1, (i % 27) + 1),
+                    "g": "female" if girl else "male",
+                },
+            )
+        ).scalar_one()
+        links = await conn.execute(
+            text("SELECT id FROM guardians WHERE family_id = :f ORDER BY id"), {"f": family_id}
+        )
+        for j, (gid,) in enumerate(links):
+            await conn.execute(
+                text(
+                    "INSERT INTO student_guardians (student_id, guardian_id, is_primary)"
+                    " VALUES (:s, :g, :p)"
+                ),
+                {"s": student_id, "g": gid, "p": j == 0},
+            )
+        rolls[section_id] += 1
+        await conn.execute(
+            text(
+                "INSERT INTO enrollments (student_id, session_id, section_id, roll_no)"
+                " VALUES (:s, :a, :sec, :r)"
+            ),
+            {"s": student_id, "a": session_id, "sec": section_id, "r": rolls[section_id]},
+        )
+    for key, last in (("admission", 30), ("family", len(family_ids)), ("employee", 3)):
+        await conn.execute(
+            text(
+                "INSERT INTO number_sequences (key, last_value) VALUES (:k, :v)"
+                " ON CONFLICT (tenant_id, key) DO UPDATE SET last_value = :v"
+            ),
+            {"k": key, "v": last},
+        )
 
 
 async def main() -> None:
@@ -221,6 +471,8 @@ async def main() -> None:
                     ).scalar_one()
                     branch_id = school["branches"][0][0] if scope == "main" else None
                     await grant_role(conn, user_id, role_key, branch_id)
+                if school["slug"] == "al-noor":
+                    await seed_academics(conn, school["branches"][0][0])
             print(f"seeded {school['slug']} ({school['slug']}.localhost)")
     finally:
         await engine.dispose()
