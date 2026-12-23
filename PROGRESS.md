@@ -8,9 +8,9 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 
 ## Current status
 - **Phase:** 1, M1 (auth, roles, branches + Super Admin v1): in progress
-- **Now:** all 5 M1 slices READY FOR OWNER (2026-12-23). Next: owner reviews M1 → PR `feature/m1-auth` → `main` (owner merges) → testing deploy (Vercel + Neon) → M2
+- **Now:** all 5 M1 slices READY FOR OWNER (2026-12-23). **Demo sprint (3 days, owner 2026-12-23):** core slices of M2/M3/M4 for a demo, see [docs/demo-sprint.md](docs/demo-sprint.md) (PLAN unchanged; deferred items finished later in the same milestones). **Priority: finish the demo sprint first (day 1 → 2 → 3), then the deferred items.** Day 1 `m2-academics-core` READY FOR OWNER on `feature/m2-academics` (stacked on `feature/m1-auth`). Next: day 2 `m3-attendance-core`
 - **Owner decisions pending:** (1) may a principal grant/remove the admin role (now yes, R2.3 same level; security L1)? (2) keep login counters (`last_login_at`, `failed_login_count`) out of the `users` audit log? (3) should branch-scoped staff with `users.view` see only their branch's users, and should phones be masked (R8)? (now: whole school, unmasked; `m1-school-ui` security L3)
-- **Branch:** `feature/m1-auth` (stacked on `feature/phase-0b-foundation` ← `feature/phase-0a-prototype`; nothing pushed, push needs owner)
+- **Branch:** `feature/m2-academics` ← `feature/m1-auth` (stacked on `feature/phase-0b-foundation` ← `feature/phase-0a-prototype`; nothing pushed, push needs owner)
 - **Blocked on owner:** create root `.env` (needs `JWT_SECRET` ≥ 32 chars, `FSS_APP_PASSWORD`, `FSS_OWNER_PASSWORD`, local values only); without it no API tests/QA can run. Also create `.env.example` at repo root (template in `docs/handoffs/0b-api-skeleton.md`; agents may not write `.env*` files)
 
 ## Phase checklist
@@ -35,6 +35,12 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 ---
 
 ## Log (current milestone)
+
+### 2026-12-23: Demo sprint day 1, academics core (`m2-academics-core`)
+- Migration 0008 + module `students`: classes, sections, subjects, families, guardians, students, enrollments, staff (RLS, audit, branch scope); API-mode screens for students, academics setup and staff; module off by default, on for al-noor in the seed
+- Pipeline: backend → security → frontend → pwa-mobile → fixes → qa **READY FOR OWNER** (api 141, web 101, mock e2e 89, API-mode e2e 89 + 3 skipped); security re-check 2 PASS; QA-1 (long-name overflow) fixed afterwards, specs 10 + 11 re-run: 10 passed
+- Open lows for fss-backend: **L6** families without students are unmasked for view-only users (fix before any import, student delete or family move); **L7** staff branch change does not re-check the linked login; also L1, L3, L4. Teachers see all sections, not only their own
+- `make dev` / `make test-api` need `FSS_PLATFORM_PASSWORD`, `PLATFORM_DATABASE_URL`, `PLATFORM_JWT_SECRET` in the root `.env` (owner); until then the API suite runs on a throwaway Postgres with the CI values
 
 ### 2026-12-23: M1 slice 5, school settings screens (`m1-school-ui`)
 - `/admin/settings`: users (create with one-time temp password, roles per branch, disable/enable), roles (permission matrix, system roles locked), branches, academic sessions (set current); menus/buttons from `/auth/me` permissions, branch pickers from `allowed_branch_ids`; API mode only (mock prototype unchanged)
