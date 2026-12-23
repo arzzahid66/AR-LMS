@@ -29,6 +29,7 @@ Use mock data from `apps/web/mocks/`, shaped like the planned API, so swapping i
 
 ## Definition of done (your part)
 - `pnpm lint`, `pnpm typecheck` and component tests pass
+- E2E: run only the spec files for the screens you changed or added (`pnpm --filter web exec playwright test <file>`). Each e2e run does a full production build, so fix everything you can find first, then run once. The full e2e suite is fss-qa's job (owner decision 2026-12-23).
 - The screen works with real API (or mocks in Phase 0A), at 360px and on desktop
 
 ## Handoff

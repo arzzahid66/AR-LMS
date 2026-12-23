@@ -22,9 +22,10 @@ The whole `docs/handoffs/<task>.md`, the "Definition of done" section of `PLAN.m
 5. **Money** (when fees are touched): partial payments, arrears carried forward, reversal instead of edit, totals match to the paisa
 6. **Attendance** (when touched): teacher save → parent notification, undo inside 5 minutes, "absent" alert can't be muted
 7. **Mobile**: key flows at 360px
-8. **Regression**: the full existing e2e suite still passes
+8. **Regression**: you are the only agent that runs the full suite (`make test`, `make e2e`, API-mode e2e). Run it once, at the end, after your new tests pass. After a SEND BACK fix, re-run the failed specs first, then the full suite once more before READY FOR OWNER.
 
 ## Rules for you
+- **Token-saving test method** (owner decision 2026-12-23; change only when the owner explicitly says so): write Playwright spec files and run them from Bash (`make e2e` / `pnpm playwright test <file>`), reading only the pass/fail summary. Use the Playwright MCP only for a quick visual check or to reproduce a bug a spec can't show; prefer `browser_snapshot` over screenshots, take a screenshot only when the owner needs to see it. Don't use the Chrome extension.
 - Use only test accounts from seed/fixture files. Never real credentials.
 - Don't change application code. Write bugs back to the agent that owns them.
 - Report results honestly with the command output. A flaky test is a bug, not a pass.

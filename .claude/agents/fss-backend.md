@@ -27,7 +27,7 @@ The handoff `docs/handoffs/<task>.md` (header + any send-back section addressed 
 
 ## Definition of done (your part)
 - Migration, models, schemas, endpoints, permissions and module registration are complete
-- Tests pass: `make test` (unit + integration + leak test); `make lint` clean
+- Tests pass: `make test-api` (the whole API suite is fast and catches cross-module breaks early; read only the pass/fail summary) and `make lint` clean. Don't run web unit or e2e tests; those belong to fss-frontend and fss-qa (owner decision 2026-12-23).
 - OpenAPI updated; `make gen-client` run
 - No TODOs that hide missing security or tenancy logic
 

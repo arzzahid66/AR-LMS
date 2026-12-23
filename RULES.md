@@ -92,3 +92,5 @@ Data: control DB tables `tenants`, `tenant_domains`, `tenant_branding`, `plans`,
 ## R10. Way of working (decided 2026-12-22)
 1. Save tokens: agents read only what the task needs; handoff sections stay short; subagents run on Sonnet, security review on the main model.
 2. Pipeline lite for small changes, as in AGENTS.md. Security review is never skipped for auth, permissions, tenancy, money, uploads or new tables/endpoints.
+3. Testing with the fewest tokens (owner decision 2026-12-23): Playwright spec files run from the CLI, reading only the pass/fail summary; Playwright MCP only for visual checks a spec can't cover, few screenshots; no Chrome extension. Changes only when the owner explicitly says so.
+4. Faster slices (owner decision 2026-12-23): fss-backend runs the API suite + lint; fss-frontend and fss-pwa-mobile run only the e2e specs for the screens they changed, batching fixes into one run; fss-qa alone runs the full suite (`make test`, `make e2e`, API-mode e2e) once at the end.
