@@ -27,7 +27,7 @@ migrate: ## Alembic upgrade head as the owner role (MIGRATION_DATABASE_URL)
 	$(API) alembic upgrade head
 
 seed: ## Dev-only demo schools (al-noor.localhost, city-grammar.localhost) as the owner role
-	$(API) python scripts/seed_dev.py
+	$(API) python -m scripts.seed_dev
 
 openapi: ## Export the API schema to packages/api-client/openapi.json (no DB needed)
 	$(API) python -m app.openapi_export ../../packages/api-client/openapi.json

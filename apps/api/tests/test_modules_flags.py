@@ -23,8 +23,14 @@ from tests.conftest import TEST_USER_ID, School, set_context
 pytestmark = pytest.mark.anyio
 
 # /api/v1 routes that belong to core and are not module-gated.
-CORE_ROUTES = {"/api/v1/tenant", "/api/v1/branches"}
-CORE_PREFIXES = ("/api/v1/auth/",)  # login and account endpoints: core, never module-gated
+CORE_ROUTES = {"/api/v1/tenant", "/api/v1/permissions"}
+CORE_PREFIXES = (
+    "/api/v1/auth/",
+    "/api/v1/branches",
+    "/api/v1/academic-sessions",
+    "/api/v1/roles",
+    "/api/v1/users",
+)  # core: never module-gated  # login and account endpoints: core, never module-gated
 MODULES_DIR = Path(__file__).resolve().parents[1] / "app" / "modules"
 
 

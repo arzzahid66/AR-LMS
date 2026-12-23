@@ -15,7 +15,17 @@ from tests.conftest import TEST_USER_ID, School, set_context
 pytestmark = pytest.mark.anyio
 
 # Tables fss_app may SELECT; each must be RLS-scoped.
-APP_READABLE = ("tenants", "tenant_branding", "tenant_modules", "branches", "users")
+APP_READABLE = (
+    "tenants",
+    "tenant_branding",
+    "tenant_modules",
+    "branches",
+    "users",
+    "roles",
+    "role_permissions",
+    "user_roles",
+    "academic_sessions",
+)
 # Auth token tables: empty after fixtures, filled per school by the token test below.
 TOKEN_TABLES = ("refresh_tokens", "password_reset_tokens")
 TENANT_KEY = {"tenants": "id"}

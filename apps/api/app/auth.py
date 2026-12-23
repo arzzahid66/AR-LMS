@@ -23,6 +23,8 @@ from app.core.passwords import (
     password_problem,
     verify_password_async,
 )
+from app.core.permissions import is_module_permission
+from app.core.rbac import load_access
 from app.core.schemas import TENANT_ERRORS, UNAUTHORIZED, ApiError
 from app.core.tenancy import (
     ANONYMOUS_ACTOR,
@@ -68,10 +70,20 @@ class LogoutRequest(BaseModel):
     refresh_token: OpaqueToken | None = None
 
 
+class MeRole(BaseModel):
+    role_id: UUID
+    key: str
+    name: str
+    branch_id: UUID | None  # None = all branches
+
+
 class Me(BaseModel):
     id: UUID
     username: str
     must_change_password: bool
+    roles: list[MeRole]
+    permissions: list[str]  # union over roles, module permissions only for enabled modules
+    allowed_branch_ids: list[UUID] | None  # None = all branches
 
 
 class ChangePasswordRequest(BaseModel):
@@ -272,7 +284,27 @@ async def me(db: PasswordChangeTenantDB) -> Me:
             {"uid": db.user_id},
         )
     ).one()
-    return Me.model_validate(row._asdict())
+    access = await load_access(db.session, row.id)
+    enabled = set(
+        (
+            await db.session.execute(text("SELECT module_key FROM tenant_modules WHERE enabled"))
+        ).scalars()
+    )
+    permissions = sorted(
+        p
+        for p in access.all_permissions()
+        if not is_module_permission(p) or p.split(".", 1)[0] in enabled
+    )
+    scope = access.allowed_branch_ids()
+    return Me(
+        **row._asdict(),
+        roles=[
+            MeRole(role_id=g.role_id, key=g.role_key, name=g.role_name, branch_id=g.branch_id)
+            for g in access.grants
+        ],
+        permissions=permissions,
+        allowed_branch_ids=None if scope is None else sorted(scope),
+    )
 
 
 def _current_user_id(db: TenantDB) -> UUID:

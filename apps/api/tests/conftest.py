@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from app.core.config import get_settings
 from app.core.db import create_engine
 from app.core.passwords import hash_password
+from app.core.rbac import grant_role, seed_system_roles
 from app.core.tokens import create_access_token
 from app.main import app
 
@@ -127,6 +128,15 @@ async def _create_school(owner: AsyncEngine, status: str) -> School:
             ),
             {"t": tid, "id": user_id, "u": TEST_USERNAME, "h": _TEST_HASH},
         )
+        await conn.execute(
+            text(
+                "INSERT INTO academic_sessions (tenant_id, name, starts_on, ends_on, is_current)"
+                " VALUES (:t, '2026-27', '2026-04-01', '2027-03-31', true)"
+            ),
+            {"t": tid},
+        )
+        await seed_system_roles(conn)
+        await grant_role(conn, user_id, "admin")  # `staff` is the school's admin
     return School(id=tid, slug=slug, host=host, branch_ids=branch_ids, user_id=user_id)
 
 
@@ -134,6 +144,10 @@ async def _drop_school(owner: AsyncEngine, school: School) -> None:
     async with owner.begin() as conn:
         await set_context(conn, school.id, TEST_USER_ID)
         for table in (
+            "user_roles",
+            "role_permissions",
+            "roles",
+            "academic_sessions",
             "branches",
             "refresh_tokens",
             "password_reset_tokens",

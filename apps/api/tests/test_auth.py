@@ -108,7 +108,14 @@ async def test_login_and_me(
 
     me = await client.get("/api/v1/auth/me", headers=_bearer(a, body["access_token"]))
     assert me.status_code == 200
-    assert me.json() == {"id": str(a.user_id), "username": "staff", "must_change_password": False}
+    me_body = me.json()
+    assert (me_body["id"], me_body["username"], me_body["must_change_password"]) == (
+        str(a.user_id),
+        "staff",
+        False,
+    )
+    assert [r["key"] for r in me_body["roles"]] == ["admin"]
+    assert me_body["allowed_branch_ids"] is None
     assert (await _user_row(owner_engine, a, a.user_id)).last_login_at is not None
 
 
@@ -358,7 +365,8 @@ async def test_must_change_password_flow(
     )
     assert resp.status_code == 401
     new = _bearer(a, fresh["access_token"])
-    assert (await client.get("/api/v1/branches", headers=new)).status_code == 200
+    assert (await client.get("/api/v1/auth/me", headers=new)).status_code == 200
+    assert (await client.get("/api/v1/branches", headers=new)).status_code == 403  # no role yet
     assert (await _login(client, a, "newteacher", "first-day-pass-1")).status_code == 401
     assert (await _login(client, a, "newteacher", NEW_PASSWORD)).status_code == 200
 

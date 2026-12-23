@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app import api_v1, auth, health
+from app import api_v1, auth, health, iam
 from app.core.config import get_settings
 from app.core.db import create_engine
 from app.core.modules import mount_modules
@@ -56,4 +56,5 @@ app = FastAPI(
 app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(api_v1.router)
+app.include_router(iam.router)
 mount_modules(app, REGISTRY)

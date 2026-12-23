@@ -8,7 +8,8 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 
 ## Current status
 - **Phase:** 1, M1 (auth, roles, branches + Super Admin v1): in progress
-- **Now:** M1 slice 1 `m1-auth` READY FOR OWNER (2026-12-23). Next: slice 2 `m1-roles`
+- **Now:** M1 slices 1 `m1-auth` + 2 `m1-roles` READY FOR OWNER (2026-12-23). Next: slice 3 `m1-platform-api`
+- **Owner decisions pending:** (1) may a principal grant/remove the admin role (now yes, R2.3 same level; security L1)? (2) keep login counters (`last_login_at`, `failed_login_count`) out of the `users` audit log?
 - **Branch:** `feature/m1-auth` (stacked on `feature/phase-0b-foundation` ← `feature/phase-0a-prototype`; nothing pushed, push needs owner)
 - **Blocked on owner:** create root `.env` (needs `JWT_SECRET` ≥ 32 chars, `FSS_APP_PASSWORD`, `FSS_OWNER_PASSWORD`, local values only); without it no API tests/QA can run. Also create `.env.example` at repo root (template in `docs/handoffs/0b-api-skeleton.md`; agents may not write `.env*` files)
 
@@ -29,11 +30,16 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 
 **Owner questions:** product name (placeholder `FSS LMS` in `apps/web/lib/platform.ts`); may accountants register students (now yes); may schools read audit history (now no).
 
-**Later (non-blocking):** delete unused `apps/web/components/area-home.tsx`; `/health/db` timeout when Postgres is down behind PgBouncer; platform audit log for module/flag changes (M1 slice 3); a11y notes in `0a-*` handoffs.
+**Later (non-blocking):** slice 3 must call `seed_system_roles` when creating a school (+ test); seeded accountant lacks `branches.view` (slice 5 menus); `make seed` doesn't reset dev users' password/lock (optional backend change); delete untracked `apps/web/pw.manual.tmp.config.ts` (QA temp file; agents can't `rm`); `pnpm e2e:api` webServer timeout (240 s) too short on this machine; delete unused `apps/web/components/area-home.tsx`; `/health/db` timeout when Postgres is down behind PgBouncer; platform audit log for module/flag changes (M1 slice 3); a11y notes in `0a-*` handoffs.
 
 ---
 
 ## Log (current milestone)
+
+### 2026-12-23: M1 slice 2, roles + branches + sessions (`m1-roles`)
+- Migration 0005: `roles`, `role_permissions`, `user_roles` (branch_id NULL = all), `academic_sessions` (one current), `branches.is_active`; `users` audit with `password_hash` redacted
+- Permission catalog `<area>.view|manage` in code; 6 seeded system roles; `require_permission` + branch scope on every route (out-of-scope id → 404); escalation, self-change and last-admin guards; disable kills sessions; `/auth/me` returns roles/permissions/branches. Core, no flag. Backend only (UI in slice 5)
+- Pipeline: backend → security PASS (M1 role-permission removal escalation, L2 system role rename, L3 branch activation scope fixed; re-check PASS) → qa **READY FOR OWNER** (api 107, e2e 89, API-mode e2e 22 + 1 skipped)
 
 ### 2026-12-23: M1 slice 1, users + login per school (`m1-auth`)
 - Users/refresh/reset tables (RLS, per-school usernames), argon2id, JWT access + rotating refresh (httpOnly cookies), first-login password change, forgot/reset link (dev: API log), lockout, auth by default (T1 done)
