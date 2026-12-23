@@ -148,13 +148,18 @@ test("custom role: rename, then delete; a role in use is refused", async ({ page
   await expect(page.getByRole("heading", { level: 1 })).toContainText("renamed");
 });
 
-test("accountants have no settings: menu hidden, deep links go back home", async ({ page }) => {
+test("accountants have no settings: menu hidden, deep links show nothing", async ({ page }) => {
   for (const user of ["accountant", "accountant-main"]) {
     await signIn(page, "al-noor", user);
     await expect(page.getByRole("link", { name: "School settings" })).toHaveCount(0);
-    for (const path of ["/admin/settings", "/admin/settings/users", "/admin/settings/branches"]) {
+    // Since M2 an accountant has pages in the admin area (students), so a typed settings URL is no longer
+    // redirected: it must list no settings, and every settings screen must refuse.
+    await page.goto("/admin/settings");
+    await expect(page.getByText("You do not have access to any settings.")).toBeVisible();
+    await expect(page.locator('main a[href^="/admin/settings/"]')).toHaveCount(0);
+    for (const path of ["/admin/settings/users", "/admin/settings/users/new", "/admin/settings/roles", "/admin/settings/branches", "/admin/settings/sessions"]) {
       await page.goto(path);
-      await expect(page).toHaveURL(/\/home$/);
+      await expect(page.getByText("No access").first(), path).toBeVisible();
     }
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/login/);

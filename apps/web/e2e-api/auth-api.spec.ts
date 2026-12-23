@@ -1,14 +1,33 @@
 import { spawnSync } from "node:child_process";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 // M1 slice 1, API mode: real login, first-login password change, refresh, logout, forgot → reset.
-// Changes dev users' passwords: reset them afterwards (see docs/handoffs/m1-auth.md, ## Frontend).
+// Password changes and lockouts use throwaway users made per run, so the seed logins stay usable.
 // The reset link is read from the dev mailer's log line in the API container.
 
 const SEED_PASSWORD = "fss-dev-pass-2026";
 const API_CONTAINER = process.env.API_CONTAINER ?? "fss-lms-api-1";
 
+const API = process.env.API_URL ?? "http://127.0.0.1:8000";
+const RUN = Date.now().toString(36);
+const TEMP_PASSWORD = "Temp-QA-pass-12345";
+
 test.skip(!!process.env.API_DOWN, "API is stopped");
+
+/** A new login in `school`. With `password` it has already done its first-login change. */
+async function newUser(request: APIRequestContext, school: string, username: string, password?: string) {
+  const H = { "X-Tenant": school };
+  const signIn = async (who: string, pw: string) =>
+    (await (await request.post(`${API}/api/v1/auth/login`, { headers: H, data: { username: who, password: pw } })).json()).access_token;
+  const admin = { ...H, Authorization: `Bearer ${await signIn("admin", SEED_PASSWORD)}` };
+  const made = await request.post(`${API}/api/v1/users`, { headers: admin, data: { username, temporary_password: TEMP_PASSWORD } });
+  expect(made.status()).toBe(201);
+  if (password) {
+    const own = { ...H, Authorization: `Bearer ${await signIn(username, TEMP_PASSWORD)}` };
+    const changed = await request.post(`${API}/api/v1/auth/change-password`, { headers: own, data: { current_password: TEMP_PASSWORD, new_password: password } });
+    expect(changed.status()).toBe(200);
+  }
+}
 
 // The form's own message (Next's route announcer is also role="alert").
 const formAlert = (page: Page) => page.locator('main [role="alert"]');
@@ -77,9 +96,11 @@ test("expired access cookie: one refresh for parallel requests, session survives
   await expect(page.getByText("Signed in as admin")).toBeVisible();
 });
 
-test("first login: change password blocks the app, then logout and sign in again", async ({ page }) => {
+test("first login: change password blocks the app, then logout and sign in again", async ({ page, request }) => {
+  const user = `qa-first-${RUN}`;
+  await newUser(request, "al-noor", user);
   await openLogin(page, "al-noor");
-  await submitLogin(page, "teacher", SEED_PASSWORD);
+  await submitLogin(page, user, TEMP_PASSWORD);
   await expect(page).toHaveURL(/\/change-password$/);
   await expect(page.getByText("Choose your own password before you continue.")).toBeVisible();
 
@@ -89,14 +110,14 @@ test("first login: change password blocks the app, then logout and sign in again
   await expect(page).toHaveURL(/\/change-password$/);
 
   const form = page.locator("form").filter({ has: page.getByLabel("Current password") });
-  await page.getByLabel("Current password").fill(SEED_PASSWORD);
+  await page.getByLabel("Current password").fill(TEMP_PASSWORD);
   await page.getByLabel("New password", { exact: true }).fill("short");
   await page.getByLabel("Repeat new password").fill("short");
   await form.getByRole("button", { name: "Save new password" }).click();
   await expect(page.getByText("Use at least 10 characters")).toBeVisible();
 
-  await page.getByLabel("New password", { exact: true }).fill("my-teacher-pass-1");
-  await page.getByLabel("Repeat new password").fill("my-teacher-pass-1");
+  await page.getByLabel("New password", { exact: true }).fill(`my-${user}-pass`);
+  await page.getByLabel("Repeat new password").fill(`my-${user}-pass`);
   await form.getByRole("button", { name: "Save new password" }).click();
   await expect(page.getByText("The password must not contain your username")).toBeVisible();
 
@@ -106,21 +127,21 @@ test("first login: change password blocks the app, then logout and sign in again
   await form.getByRole("button", { name: "Save new password" }).click();
   await expect(page.getByText("Your current password is not correct")).toBeVisible(); // from the API
 
-  await page.getByLabel("Current password").fill(SEED_PASSWORD);
+  await page.getByLabel("Current password").fill(TEMP_PASSWORD);
   await page.getByLabel("New password", { exact: true }).fill("Garden-path-2027");
   await page.getByLabel("Repeat new password").fill("Garden-path-2027");
   await form.getByRole("button", { name: "Save new password" }).click();
   await expect(page).toHaveURL(/\/home$/);
-  await expect(page.getByText("Signed in as teacher")).toBeVisible();
+  await expect(page.getByText(`Signed in as ${user}`)).toBeVisible();
 
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login$/);
   await page.goto("/home");
   await expect(page).toHaveURL(/\/login$/);
 
-  await submitLogin(page, "teacher", SEED_PASSWORD);
+  await submitLogin(page, user, TEMP_PASSWORD);
   await expect(formAlert(page)).toHaveText("Wrong username or password.");
-  await submitLogin(page, "teacher", "Garden-path-2027");
+  await submitLogin(page, user, "Garden-path-2027");
   await expect(page).toHaveURL(/\/home$/);
 });
 
@@ -130,7 +151,9 @@ function latestResetPath(since: string): string | null {
   return all.length ? `/reset-password?token=${all[all.length - 1][1]}` : null;
 }
 
-test("forgot password: same message for any username; reset link sets a new password once", async ({ page }) => {
+test("forgot password: same message for any username; reset link sets a new password once", async ({ page, request }) => {
+  const user = `qa-forgot-${RUN}`;
+  await newUser(request, "city-grammar", user, SEED_PASSWORD);
   await page.goto("/forgot-password?school=city-grammar");
   await expect(page.getByRole("heading", { name: "Forgot your password?" })).toBeVisible();
 
@@ -141,7 +164,7 @@ test("forgot password: same message for any username; reset link sets a new pass
 
   const since = new Date(Date.now() - 2000).toISOString();
   await page.goto("/forgot-password");
-  await page.getByLabel("Username").fill("accountant");
+  await page.getByLabel("Username").fill(user);
   await page.getByRole("button", { name: "Send reset link" }).click();
   await expect(page.getByRole("status")).toHaveText(sent);
 
@@ -166,22 +189,24 @@ test("forgot password: same message for any username; reset link sets a new pass
   await expect(formAlert(page)).toHaveText("This link is invalid or has expired. Ask for a new one.");
 
   await page.goto("/login");
-  await submitLogin(page, "accountant", SEED_PASSWORD);
+  await submitLogin(page, user, SEED_PASSWORD);
   await expect(formAlert(page)).toHaveText("Wrong username or password.");
-  await submitLogin(page, "accountant", "River-stone-2027");
+  await submitLogin(page, user, "River-stone-2027");
   await expect(page).toHaveURL(/\/home$/);
-  await expect(page.getByText("Signed in as accountant")).toBeVisible();
+  await expect(page.getByText(`Signed in as ${user}`)).toBeVisible();
 });
 
-test("lockout after repeated wrong passwords shows the wait message", async ({ page }) => {
+test("lockout after repeated wrong passwords shows the wait message", async ({ page, request }) => {
+  const user = `qa-lock-${RUN}`;
+  await newUser(request, "city-grammar", user, SEED_PASSWORD);
   await openLogin(page, "city-grammar");
-  // Wrong passwords until the API locks the account (5 tries; fewer if an earlier run already locked it).
+  // Wrong passwords until the API locks the account (5 tries; the message appears once it is locked).
   for (let i = 0; i < 6; i++) {
-    await submitLogin(page, "principal", `wrong-password-${i}`);
+    await submitLogin(page, user, `wrong-password-${i}`);
     const alert = formAlert(page);
     await expect(alert).toBeVisible();
     if ((await alert.textContent()) === "Too many attempts. Try again in 15 minutes.") break;
   }
-  await submitLogin(page, "principal", SEED_PASSWORD);
+  await submitLogin(page, user, SEED_PASSWORD);
   await expect(formAlert(page)).toHaveText("Too many attempts. Try again in 15 minutes.");
 });

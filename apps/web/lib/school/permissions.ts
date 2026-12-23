@@ -25,6 +25,8 @@ const AREA_LABELS: Record<string, MessageKey> = {
   sessions: "sch.area.sessions",
   settings: "sch.area.settings",
   students: "sch.area.students",
+  academics: "sch.area.academics",
+  staff: "sch.area.staff",
   attendance: "sch.area.attendance",
   fees: "sch.area.fees",
   announcements: "sch.area.announcements",

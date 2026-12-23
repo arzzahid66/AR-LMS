@@ -24,17 +24,22 @@ export default async function AdminLayout({ children }: { children: ReactNode })
   );
 }
 
-// API mode: the menu follows the signed-in user's permissions (GET /auth/me). Only Settings exists here
-// so far; a user with no settings permission goes back to the signed-in home. The API is the real check.
+// API mode: the menu follows the signed-in user's permissions (GET /auth/me). A user with nothing to open here
+// goes back to the signed-in home. The API is the real check.
 async function ApiAdminLayout({ children }: { children: ReactNode }) {
   const t = getT();
   const me = await requireUser("/admin/settings");
   const school = await getCurrentTenant();
-  if (settingsItems(me.permissions).length === 0) redirect("/home");
+  // Menu items follow permissions; /auth/me already hides students / academics / staff when module `students` is off.
+  const has = (key: string) => me.permissions.includes(key);
   const menu = [
     { href: "/home", label: t("nav.home") },
-    { href: "/admin/settings", label: t("nav.settings") },
+    ...(has("students.view") ? [{ href: "/admin/students", label: t("nav.students") }] : []),
+    ...(has("academics.view") ? [{ href: "/admin/academics", label: t("nav.academics") }] : []),
+    ...(has("staff.view") ? [{ href: "/admin/staff", label: t("nav.staff") }] : []),
+    ...(settingsItems(me.permissions).length > 0 ? [{ href: "/admin/settings", label: t("nav.settings") }] : []),
   ];
+  if (menu.length === 1) redirect("/home");
   return (
     <AppShell role="admin" school={school} admin={me.username} menu={menu} signOutAction={logout}>
       {children}
