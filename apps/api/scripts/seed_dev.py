@@ -57,7 +57,7 @@ SCHOOLS: list[dict[str, Any]] = [
         "slug": "al-noor",
         "name": "Al-Noor Public School",
         "status": "active",
-        "branding": ("Al-Noor", "/mock/logos/al-noor.svg", "#15803d", "#ffffff", True),
+        "branding": ("Al-Noor", "/mock/logos/al-noor.png", "#15803d", "#ffffff", True),
         "modules": [
             ("students", True, {"students_cap": 1500}),
             ("attendance", True, {}),
@@ -77,7 +77,7 @@ SCHOOLS: list[dict[str, Any]] = [
         "status": "trial",
         "branding": (
             "City Grammar",
-            "/mock/logos/city-grammar.svg",
+            "/mock/logos/city-grammar.png",
             "#1d4ed8",
             "#ffffff",
             False,

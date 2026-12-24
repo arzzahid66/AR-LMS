@@ -18,7 +18,8 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY pyproject.toml uv.lock .python-version ./
-RUN uv sync --frozen --no-dev --no-cache
+# bytecode compiled here: the PDF worker processes would otherwise compile it at every start
+RUN uv sync --frozen --no-dev --no-cache --compile-bytecode
 
 COPY . .
 

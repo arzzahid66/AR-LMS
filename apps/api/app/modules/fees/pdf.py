@@ -6,11 +6,12 @@ pooled connection. No guardian phone or CNIC is read.
 """
 
 import re
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import text
 
 from app.core.config import get_settings
@@ -61,6 +62,7 @@ class Child:
     name: str
     admission_no: str
     class_label: str
+    left: bool  # no longer a student of the school, but still listed because money is owed
     open: list[Any]  # ChallanRow with a balance, oldest month first
     subtotal_minor: int
 
@@ -108,14 +110,34 @@ def _file_name(*parts: str) -> str:
     return "-".join(w for w in words if w)[:100] + ".pdf"
 
 
+def _place(lane: pdf_render.Lane) -> Callable[..., AsyncIterator[pdf_render.Ticket]]:
+    """Dependency: the school's place in the render queue, taken before the database work."""
+
+    async def place(db: CurrentTenantDB) -> AsyncIterator[pdf_render.Ticket]:
+        with pdf_render.ticket(lane, db.tenant_id) as held:
+            yield held
+
+    return place
+
+
+SinglePlace = Annotated[pdf_render.Ticket, Depends(_place(pdf_render.SINGLE), scope="function")]
+ClassPlace = Annotated[pdf_render.Ticket, Depends(_place(pdf_render.BULK), scope="function")]
+
+
 async def _pdf(
-    db: CurrentTenantDB, template: str, school: School, context: dict[str, Any], name: str
+    db: CurrentTenantDB,
+    place: pdf_render.Ticket,
+    template: str,
+    school: School,
+    context: dict[str, Any],
+    name: str,
 ) -> Response:
     """Ends the request's transaction first: nothing below touches the database."""
     today = await school_today(db.session)
     await db.session.commit()
     logo = await pdf_render.fetch_logo(get_settings().logo_base_url, school.logo_path)
-    body = await pdf_render.render(template, {**context, "school": school, "today": today}, logo)
+    context = {**context, "school": school, "today": today}
+    body = await pdf_render.render(place, template, context, logo)
     return Response(
         body,
         media_type="application/pdf",
@@ -133,6 +155,7 @@ async def class_challans_pdf(
     period: Period,
     db: CurrentTenantDB,
     access: Annotated[Access, guard(VIEW)],
+    place: ClassPlace,  # after the guard: no permission, no place
     section_id: UUID | None = None,
 ) -> Response:
     """Every non-void challan of a class or section for a month, in roll order, one page each."""
@@ -188,6 +211,7 @@ async def class_challans_pdf(
     ]
     return await _pdf(
         db,
+        place,
         "challan.html",
         await _school(db),
         {"slips": slips},
@@ -197,13 +221,17 @@ async def class_challans_pdf(
 
 @router.get("/challans/{challan_id}/pdf", operation_id="getChallanPdf", response_class=Response)
 async def challan_pdf(
-    challan_id: UUID, db: CurrentTenantDB, access: Annotated[Access, guard(VIEW)]
+    challan_id: UUID,
+    db: CurrentTenantDB,
+    access: Annotated[Access, guard(VIEW)],
+    place: SinglePlace,
 ) -> Response:
     """A4 landscape: bank, school and parent copy."""
     challan = await challan_detail(db, access, VIEW, challan_id)
     branch = (await _branches(db, [challan.student_id]))[challan.student_id]
     return await _pdf(
         db,
+        place,
         "challan.html",
         await _school(db),
         {"slips": [_slip(challan, branch)]},
@@ -217,7 +245,10 @@ async def challan_pdf(
     response_class=Response,
 )
 async def family_slip_pdf(
-    student_id: UUID, db: CurrentTenantDB, access: Annotated[Access, guard(VIEW)]
+    student_id: UUID,
+    db: CurrentTenantDB,
+    access: Annotated[Access, guard(VIEW)],
+    place: SinglePlace,
 ) -> Response:
     """The open challans of the student and their brothers and sisters in the caller's
     branches. A printout only: money is still collected student by student."""
@@ -254,12 +285,14 @@ async def family_slip_pdf(
         )
         if owed or m.status == "active" or m.id == student_id:
             total = sum(r.balance_minor for r in owed)
-            children.append(Child(m.name, m.admission_no, m.class_label, owed, total))
+            left = m.status != "active"
+            children.append(Child(m.name, m.admission_no, m.class_label, left, owed, total))
     if len(children) > MAX_FAMILY:
         raise HTTPException(status_code=422, detail="too many students in this family to print")
     branch = (await _branches(db, [student_id]))[student_id]
     return await _pdf(
         db,
+        place,
         "family.html",
         await _school(db),
         {
