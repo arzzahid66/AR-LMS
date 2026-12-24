@@ -296,7 +296,7 @@ erd('erd2', 820, 420, [
   ['staff','staff_attendance','1:N']
 ]);
 
-erd('erd3', 1180, 420, [
+erd('erd3', 1180, 640, [
   {t:'fee_heads', x:20, y:20, c:['id PK','name','kind primary/additional','frequency','is_active']},
   {t:'fee_structures', x:20, y:200, c:['session_id FK','class_id FK','fee_head_id FK','amount_minor']},
   {t:'student_fee_adjustments', x:20, y:330, c:['student_id FK','fee_head_id FK','type · value']},
@@ -305,7 +305,11 @@ erd('erd3', 1180, 420, [
   {t:'payments', x:640, y:20, c:['id PK','receipt_no','method','amount_minor','status','proof_key','received_by FK']},
   {t:'payment_allocations', x:640, y:250, c:['payment_id FK','challan_id FK','amount_minor']},
   {t:'families', x:950, y:20, c:['id PK','family_no']},
-  {t:'students', x:950, y:250, c:['id PK','family_id FK']}
+  {t:'students', x:950, y:250, c:['id PK','family_id FK']},
+  {t:'fee_settings', x:20, y:460, c:['discount_limit_pct']},
+  {t:'fee_challan_previous', x:330, y:460, c:['challan_id FK','source_challan_id FK','balance_minor']},
+  {t:'fee_integrity_runs', x:640, y:460, c:['id PK','started_at · finished_at','status ok/mismatch/failed','mismatch_count']},
+  {t:'fee_integrity_findings', x:950, y:460, c:['run_id FK','kind','challan_id FK','payment_id FK','expected · found']}
 ], [
   ['fee_heads','fee_structures','1:N'],
   ['fee_heads','fee_challan_items','1:N'],
@@ -314,7 +318,8 @@ erd('erd3', 1180, 420, [
   ['payments','payment_allocations','1:N'],
   ['families','fee_challans','1:N',[[1050,205],[560,205]]],
   ['families','students','1:N'],
-  ['students','fee_challan_items','1:N',[[1050,395],[430,395]]]
+  ['students','fee_challan_items','1:N',[[1050,395],[430,395]]],
+  ['fee_integrity_runs','fee_integrity_findings','1:N']
 ]);
 }
 </script>

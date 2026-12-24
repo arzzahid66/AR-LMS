@@ -187,6 +187,8 @@ All tables below also have `tenant_id` (PK prefix) + audit columns.
 | `payments` | id, receipt_no, payer_guardian_id, method (cash/bank/jazzcash/easypaisa/card), amount_minor, received_at, received_by, reference, proof_key, status (pending_verification/confirmed/reversed) | |
 | `payment_allocations` | payment_id, challan_id, amount_minor | supports partial + multi-challan payments |
 | `late_fee_rules` | after_days, amount_minor or pct | |
+| `fee_integrity_runs` | started_at, finished_at, status (ok/mismatch/failed), challans_checked, payments_checked, mismatch_count | one row per school and nightly run; append-only, times stamped by the database |
+| `fee_integrity_findings` | run_id, kind, challan_id NULL, payment_id NULL, expected, found | at most 1,000 stored per run; append-only |
 
 **Rule:** challan `paid_minor` / `status` are derived from allocations (trigger or service). A correction = a reversing payment, never an UPDATE of history.
 
@@ -215,7 +217,7 @@ Phase 2/3 tables (exams, results, diary, timetable, salaries, expenses, LMS, que
 - Challans, payments and allocations are never edited or deleted after issue. A mistake is fixed by a **reversing entry**; both stay visible.
 - A challan's balance is always computed from its allocations. There is no "mark as paid" button that skips a payment record.
 - Discounts, waivers and write-offs need the `fees.waive` permission + a mandatory **reason**; above a limit set by the school they need **principal approval** (maker–checker).
-- Nightly integrity check: for every challan, `total − allocations = balance`; any mismatch alerts the admin and us.
+- Nightly integrity check: for every challan, `total − allocations = balance`; any mismatch alerts the admin and us. Built (migrations 0015, 0016): the `worker` process (Arq) runs it at 02:00 Asia/Karachi. It proves the ledger adds up, not that nobody altered it; `audit_log` is the evidence for that.
 - Arrears (2–3 months pending) carry forward on the next challan as "previous balance" lines linked to the original unpaid challans. They are never re-typed by hand.
 - Backups: daily full + continuous WAL archiving (point-in-time restore to any minute), copied off-server, restore tested quarterly.
 
