@@ -8,12 +8,13 @@ import { fieldClass } from "@/components/ui/field";
 import { fieldAria, FormField } from "@/components/ui/form-field";
 import { initialAuthState } from "@/lib/auth/form-state";
 import { saveDiscountLimit } from "@/lib/fee-desk/discount-actions";
+import { keepOnFailure } from "@/lib/fee-desk/offline";
 import { getT } from "@/lib/i18n";
 
 export function DiscountLimitForm({ limit }: { limit: number }) {
   const t = getT();
   const id = useId();
-  const [state, formAction, pending] = useActionState(saveDiscountLimit, initialAuthState);
+  const [state, formAction, pending] = useActionState(keepOnFailure(saveDiscountLimit), initialAuthState);
   const error = state.fields?.limit_pct;
   const value = state.values?.limit_pct ?? String(limit);
   return (

@@ -11,7 +11,7 @@ import { settingsUser } from "@/lib/school/access";
 import { UUID_RE, scall, signal } from "@/lib/school/api";
 import { can } from "@/lib/school/permissions";
 
-export type OverviewParams = { period?: string; class_id?: string; status?: string; q?: string; page?: string };
+export type OverviewParams = { period?: string; class_id?: string; status?: string; q?: string; page?: string; section_id?: string };
 const STATUSES = ["unpaid", "partial", "paid", "void"] as const;
 
 /** API mode: today's collection, the fee tasks and the challan list. */
@@ -21,6 +21,8 @@ export async function ApiFeesPage({ params }: { params: OverviewParams }) {
   if (!can(me.permissions, "fees.view")) return <NoAccess />;
   const period = /^\d{4}-(0[1-9]|1[0-2])$/.test(params.period ?? "") ? params.period : undefined;
   const classId = UUID_RE.test(params.class_id ?? "") ? params.class_id : undefined;
+  // Set by a row of the month summary; choosing filters again drops it.
+  const sectionId = UUID_RE.test(params.section_id ?? "") ? params.section_id : undefined;
   const status = STATUSES.find((s) => s === params.status);
   const overdue = params.status === "overdue" ? true : undefined;
   const q = params.q?.trim().slice(0, 100) || undefined;
@@ -28,7 +30,7 @@ export async function ApiFeesPage({ params }: { params: OverviewParams }) {
   const get = { cache: "no-store" as const, signal: signal() };
   const [today, list, classes] = await Promise.all([
     scall((c) => c.GET("/api/v1/fees/collections/today", get)),
-    scall((c) => c.GET("/api/v1/fees/challans", { ...get, params: { query: { period, class_id: classId, status, overdue, q, page } } })),
+    scall((c) => c.GET("/api/v1/fees/challans", { ...get, params: { query: { period, class_id: classId, section_id: sectionId, status, overdue, q, page } } })),
     scall((c) => c.GET("/api/v1/fees/structures", get)),
   ]);
   if (today.kind !== "ok") return <FeeProblem result={today} />;
@@ -40,10 +42,10 @@ export async function ApiFeesPage({ params }: { params: OverviewParams }) {
     : null;
   const { items, total, page_size } = list.data;
   const pages = Math.max(Math.ceil(total / page_size), 1);
-  const filtered = Boolean(period || classId || status || overdue || q);
+  const filtered = Boolean(period || classId || sectionId || status || overdue || q);
   const pageHref = (n: number) => {
     const query = new URLSearchParams();
-    for (const [k, v] of Object.entries({ period, class_id: classId, status: overdue ? "overdue" : status, q, page: String(n) })) if (v) query.set(k, v);
+    for (const [k, v] of Object.entries({ period, class_id: classId, section_id: sectionId, status: overdue ? "overdue" : status, q, page: String(n) })) if (v) query.set(k, v);
     return `/admin/fees?${query}`;
   };
 
@@ -66,6 +68,9 @@ export async function ApiFeesPage({ params }: { params: OverviewParams }) {
         </Link>
         <Link href="/admin/fees/setup" className={buttonVariants({ variant: "outline" })}>
           {t("fd.setup.title")}
+        </Link>
+        <Link href="/admin/fees/reports" className={buttonVariants({ variant: "outline" })}>
+          {t("rep.title")}
         </Link>
         <Link href="/admin/fees/discounts" className={buttonVariants({ variant: "outline" })}>
           {waiting?.kind === "ok" && waiting.data.pending_count > 0 ? t("fd.disc.linkCount", { count: String(waiting.data.pending_count) }) : t("fd.disc.title")}
@@ -131,6 +136,11 @@ export async function ApiFeesPage({ params }: { params: OverviewParams }) {
           balance: rupees(list.data.balance_minor),
         })}
       </p>
+      {sectionId ? (
+        <Link href={`/admin/fees?${new URLSearchParams({ ...(period ? { period } : {}), ...(classId ? { class_id: classId } : {}) })}`} className={buttonVariants({ variant: "outline" })}>
+          {t("rep.wholeClass")}
+        </Link>
+      ) : null}
       {items.length === 0 ? (
         <Card className="flex flex-col items-start gap-3">
           <CardDescription>{filtered ? t("fees.empty") : t("fd.challans.none")}</CardDescription>

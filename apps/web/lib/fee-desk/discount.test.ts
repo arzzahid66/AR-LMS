@@ -60,3 +60,13 @@ describe("input", () => {
     expect(discountSchema.safeParse({ ...ok, reason: "   " }).success).toBe(false);
   });
 });
+
+describe("own_auto_approval", () => {
+  it("says a request within the limit waits when the caller set the limit", () => {
+    expect(discountOutcome("percent", 5, 100000, 10, false)).toBe("own");
+    expect(discountOutcome("fixed", 100, undefined, 10, false)).toBe("own");
+    expect(discountOutcome("percent", 11, 100000, 10, false)).toBe("approval");
+    expect(discountOutcome("percent", 5, 100000, 0, false)).toBe("approval");
+    expect(discountOutcome("percent", 5, 100000, 10, true)).toBe("now");
+  });
+});

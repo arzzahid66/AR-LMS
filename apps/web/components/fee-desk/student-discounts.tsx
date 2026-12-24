@@ -17,23 +17,20 @@ export async function StudentDiscounts({ student, me }: { student: components["s
 
   let form = null;
   if (ask) {
-    const [heads, classes, settings, today, detail] = await Promise.all([
+    const [heads, classes, settings, today] = await Promise.all([
       scall((c) => c.GET("/api/v1/fees/heads", get)),
       scall((c) => c.GET("/api/v1/fees/structures", get)),
       scall((c) => c.GET("/api/v1/fees/discount-settings", get)),
       scall((c) => c.GET("/api/v1/fees/collections/today", get)),
-      // The class id comes from the student record (students.view); without it the class fee is unknown.
-      scall((c) => c.GET("/api/v1/students/{student_id}", { ...get, params: { path: { student_id: id } } })),
     ]);
     if (heads.kind === "ok" && settings.kind === "ok" && today.kind === "ok") {
-      const classId = detail.kind === "ok" ? detail.data.enrollment?.class_id : undefined;
-      const fees = classes.kind === "ok" ? classes.data.find((c) => c.class_id === classId) : undefined;
+      const fees = classes.kind === "ok" ? classes.data.find((c) => c.class_id === student.class_id) : undefined;
       const choices: HeadChoice[] = heads.data
         .filter((h) => h.is_active)
         .map((h) => ({ id: h.id, name: h.name, charge: fees ? (fees.items.find((i) => i.fee_head_id === h.id)?.amount_minor ?? null) : undefined }))
         // Heads the class pays come first.
         .sort((a, b) => Number(Boolean(b.charge)) - Number(Boolean(a.charge)));
-      form = <DiscountForm studentId={id} heads={choices} limitPct={settings.data.limit_pct} month={today.data.date.slice(0, 7)} />;
+      form = <DiscountForm studentId={id} heads={choices} limitPct={settings.data.limit_pct} ownAuto={settings.data.own_auto_approval} month={today.data.date.slice(0, 7)} />;
     } else {
       form = (
         <Card role="alert">

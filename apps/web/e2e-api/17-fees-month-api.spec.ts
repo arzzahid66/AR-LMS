@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
+import { manyMatches } from "./many-matches";
 
 // M4 fees QA: one fee month as a school lives it (two months issued, full, two parts, over-payment, reversal and
 // paying again, void and regenerate, reprint, today's collection, history), two cashiers at once, a lost answer,
@@ -661,10 +662,11 @@ test("session lost: only the same user can check the attempt, and signing out fo
 });
 
 test("search says when there are more than 20 matches", async ({ page, request }) => {
-  const rows = (await call(request, users.accountant, "GET", "/fees/students?q=a")) as { more_matches: boolean }[];
-  expect(rows[0]!.more_matches, "city-grammar has more than 20 students with an a").toBe(true);
+  const q = await manyMatches((method, path, data) => call(request, users.admin, method, path, data));
+  const rows = (await call(request, users.accountant, "GET", `/fees/students?q=${q}`)) as { more_matches: boolean }[];
+  expect(rows[0]!.more_matches).toBe(true);
   await signIn(page, "accountant");
-  await page.goto("/admin/fees/collect?q=a");
+  await page.goto(`/admin/fees/collect?q=${q}`);
   await expect(main(page).getByRole("status")).toHaveText("More than 20 matches, type more.");
   await page.goto(`/admin/fees/collect?q=${encodeURIComponent(students.drop.name)}`);
   await expect(main(page).getByRole("link", { name: new RegExp(students.drop.name) })).toHaveCount(1);

@@ -13,6 +13,7 @@ const KNOWN: Record<string, MessageKey> = {
   "month is outside the current session": "fd.err.outsideSession",
   "due date is before the issue date": "fd.err.dueDate",
   "no current academic session is set": "fd.err.noSession",
+  "the session is longer than 24 months; correct its dates": "fd.err.sessionLong",
   "a fee head with this name already exists": "fd.err.headExists",
   "another discount of this fee head already covers these months": "fd.err.discountOverlap",
   "you cannot decide your own request": "fd.err.ownRequest",

@@ -187,7 +187,7 @@ test("ask: the form says what will happen, and the result matches", async ({ pag
   await signIn(page, "accountant");
   await openForm(page, SIB);
   await page.getByLabel("Percent (1 to 100)").fill("10");
-  await expect(result(page)).toContainText("Normally applies at once");
+  await expect(result(page)).toContainText("Applies at once");
   await expect(result(page)).toContainText("-Rs 100.05");
   await expect(result(page)).toContainText("Rs 900.45");
   await page.getByLabel("Percent (1 to 100)").fill("11");
@@ -220,7 +220,7 @@ test("ask: the form says what will happen, and the result matches", async ({ pag
   await save(page, "Staff child");
   await expect(main(page)).toContainText("Use at most 2 digits after the point");
   await page.getByLabel("Amount off each time (Rs)").fill("100");
-  await expect(result(page)).toContainText("Normally applies at once");
+  await expect(result(page)).toContainText("Applies at once");
   await expect(result(page)).toContainText("Rs 900.50");
   await page.getByRole("button", { name: "Save discount" }).click();
   await expect(main(page).getByRole("status")).toContainText("Discount saved and active.");
@@ -260,11 +260,14 @@ test("approve and reject with a reason; nobody decides their own request", async
   await openForm(page, SIB);
   await page.getByLabel("First month").fill("2027-02");
   await page.getByLabel("Last month").fill("2027-02");
+  await page.getByLabel("Percent (1 to 100)").fill("5");
+  // The principal set the limit, so even a small request of theirs waits: said before saving.
+  await expect(result(page)).toContainText("you set the school's limit");
   await page.getByLabel("Percent (1 to 100)").fill("80");
   await save(page, "My own request");
   await expect(main(page).getByRole("status")).toContainText("waiting for approval");
   await page.goto("/admin/fees/discounts");
-  await expect(card(page, SIB)).toContainText("You cannot approve this request: the person who asked may not approve it");
+  await expect(card(page, SIB)).toContainText("You asked for this discount, so you cannot approve it.");
   await expect(card(page, SIB).getByRole("button", { name: "Approve" })).toHaveCount(0);
 
   await signIn(page, "admin");

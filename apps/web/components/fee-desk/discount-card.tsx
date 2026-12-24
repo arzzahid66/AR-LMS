@@ -75,9 +75,9 @@ export function DiscountCard({
       ) : null}
       {d.held ? <p className="rounded-md bg-warning px-3 py-2 text-warning-foreground">{t("fd.disc.heldNote")}</p> : null}
       {d.status === "pending" && !d.can_decide ? (
-        <p className="rounded-md bg-muted px-3 py-2">{t(canApprove ? "fd.disc.cannotDecide" : "fd.disc.waiting")}</p>
+        <p className="rounded-md bg-muted px-3 py-2">{t(!canApprove ? "fd.disc.waiting" : d.is_own ? "fd.disc.cannotOwn" : "fd.disc.cannotBranch")}</p>
       ) : null}
-      {d.can_decide || d.can_end ? <DiscountDecision id={d.id} decide={d.can_decide} end={d.can_end} pendingRequest={d.status === "pending"} list={list} /> : null}
+      {d.can_decide || d.can_end ? <DiscountDecision key={d.status} id={d.id} decide={d.can_decide} end={d.can_end} pendingRequest={d.status === "pending"} list={list} /> : null}
     </article>
   );
 }

@@ -18,9 +18,10 @@ import { formatRupees } from "@/lib/money";
 export type HeadChoice = { id: string; name: string; charge: number | null | undefined };
 
 /** Ask for a discount. Says before saving whether it applies at once and what remains to pay. */
-export function DiscountForm({ studentId, heads, limitPct, month }: { studentId: string; heads: HeadChoice[]; limitPct: number; month: string }) {
+export function DiscountForm({ studentId, heads, limitPct, ownAuto, month }: { studentId: string; heads: HeadChoice[]; limitPct: number; ownAuto: boolean; month: string }) {
   const t = getT();
   const [open, setOpen] = useState(false);
+  const [closed, setClosed] = useState(false); // after cancel or save the focus returns to the button
   const [headId, setHeadId] = useState(heads[0]?.id ?? "");
   const [type, setType] = useState<DiscountType>("percent");
   const [percent, setPercent] = useState("");
@@ -37,7 +38,7 @@ export function DiscountForm({ studentId, heads, limitPct, month }: { studentId:
   const fixed = readAmount(amount);
   const value = type === "waiver" ? null : type === "percent" ? readPercent(percent) : fixed.ok ? fixed.minor : null;
   const complete = type === "waiver" || value !== null;
-  const outcome = head && complete ? discountOutcome(type, value, head.charge, limitPct) : null;
+  const outcome = head && complete ? discountOutcome(type, value, head.charge, limitPct, ownAuto) : null;
 
   if (!open) {
     return (
@@ -47,7 +48,7 @@ export function DiscountForm({ studentId, heads, limitPct, month }: { studentId:
             {t(saved === "approved" ? "fd.disc.savedApproved" : "fd.disc.savedPending")}
           </p>
         ) : null}
-        <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+        <Button type="button" variant="outline" autoFocus={closed} onClick={() => setOpen(true)}>
           {t("fd.disc.ask")}
         </Button>
       </div>
@@ -63,12 +64,19 @@ export function DiscountForm({ studentId, heads, limitPct, month }: { studentId:
     if (!reason.trim()) next.reason = t("fd.err.reason");
     setErrors(next);
     setError("");
-    if (!head || Object.keys(next).length > 0) return;
+    if (Object.keys(next).length > 0) {
+      // The mistake may be above the fold: go to the first marked field once it is drawn.
+      const form = event.currentTarget as HTMLFormElement;
+      requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
+      return;
+    }
+    if (!head) return;
     start(async () => {
       try {
         const r = await createDiscount({ student_id: studentId, fee_head_id: head.id, type, value, first_period: first, last_period: last, reason: reason.trim() });
         if (!r.ok) return setError(r.error);
         setSaved(r.status);
+        setClosed(true);
         setOpen(false);
         setPercent("");
         setAmount("");
@@ -88,7 +96,7 @@ export function DiscountForm({ studentId, heads, limitPct, month }: { studentId:
         <p className="font-semibold">{t("fd.disc.ask")}</p>
         <label className="flex flex-col gap-1 text-sm font-medium">
           {t("fd.disc.head")}
-          <select value={head.id} onChange={(e) => setHeadId(e.target.value)} className={fieldClass}>
+          <select autoFocus value={head.id} onChange={(e) => setHeadId(e.target.value)} className={fieldClass}>
             {heads.map((h) => (
               <option key={h.id} value={h.id}>
                 {h.charge ? `${h.name} (${formatRupees(h.charge)})` : h.name}
@@ -118,11 +126,11 @@ export function DiscountForm({ studentId, heads, limitPct, month }: { studentId:
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-sm font-medium">
             {t("fd.disc.first")}
-            <input type="month" value={first} onChange={(e) => setFirst(e.target.value)} className={fieldClass} />
+            <input type="month" value={first} aria-invalid={errors.months ? true : undefined} onChange={(e) => setFirst(e.target.value)} className={fieldClass} />
           </label>
           <label className="flex flex-col gap-1 text-sm font-medium">
             {t("fd.disc.last")}
-            <input type="month" value={last} min={first} onChange={(e) => setLast(e.target.value)} className={fieldClass} />
+            <input type="month" value={last} min={first} aria-invalid={errors.months ? true : undefined} onChange={(e) => setLast(e.target.value)} className={fieldClass} />
           </label>
         </div>
         <FormAlert message={errors.months} />
@@ -152,7 +160,15 @@ export function DiscountForm({ studentId, heads, limitPct, month }: { studentId:
         <Button type="submit" disabled={pending}>
           {pending ? t("sch.saving") : t("fd.disc.save")}
         </Button>
-        <Button type="button" variant="ghost" disabled={pending} onClick={() => setOpen(false)}>
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={pending}
+          onClick={() => {
+            setClosed(true);
+            setOpen(false);
+          }}
+        >
           {t("fd.cancel")}
         </Button>
       </form>

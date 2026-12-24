@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/field";
 import { initialAuthState } from "@/lib/auth/form-state";
 import { decideDiscount } from "@/lib/fee-desk/discount-actions";
+import { keepOnFailure } from "@/lib/fee-desk/offline";
 import { getT } from "@/lib/i18n";
 
 type Decision = "approve" | "reject" | "end";
@@ -25,8 +26,10 @@ export function DiscountDecision({
   list?: { tab: string; student?: string };
 }) {
   const t = getT();
-  const [state, formAction, pending] = useActionState(decideDiscount, initialAuthState);
+  const [state, formAction, pending] = useActionState(keepOnFailure(decideDiscount), initialAuthState);
   const [open, setOpen] = useState<Decision | null>(null);
+  // The button that opened the reason box gets the focus back on cancel.
+  const [last, setLast] = useState<Decision | null>(null);
   const fieldId = useId();
   const endKey = pendingRequest ? "withdraw" : "end";
   const key = (d: Decision) => (d === "end" ? endKey : d);
@@ -36,7 +39,7 @@ export function DiscountDecision({
     return (
       <div className="flex flex-wrap gap-2">
         {choices.map((d) => (
-          <Button key={d} type="button" variant={d === "approve" ? "default" : "outline"} className="flex-1" onClick={() => setOpen(d)}>
+          <Button key={d} type="button" variant={d === "approve" ? "default" : "outline"} className="flex-1" autoFocus={d === last} onClick={() => setOpen(d)}>
             {t(`fd.disc.${key(d)}.open`)}
           </Button>
         ))}
@@ -57,7 +60,15 @@ export function DiscountDecision({
       <Button type="submit" disabled={pending}>
         {pending ? t("sch.saving") : t(`fd.disc.${key(open)}.confirm`)}
       </Button>
-      <Button type="button" variant="ghost" disabled={pending} onClick={() => setOpen(null)}>
+      <Button
+        type="button"
+        variant="ghost"
+        disabled={pending}
+        onClick={() => {
+          setLast(open);
+          setOpen(null);
+        }}
+      >
         {t("fd.cancel")}
       </Button>
     </form>
