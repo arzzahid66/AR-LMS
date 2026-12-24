@@ -23,6 +23,8 @@ Every agent and contributor follows these four on every task:
 3. **Surgical changes**: touch only what the task needs. No drive-by refactors, renames or reformatting of unrelated code. Clean up only what your own change made unused.
 4. **Goal-driven execution**: turn the task into a verifiable goal (a test, a check, a screen that works), loop until it passes, and report the actual result.
 
+**Latest docs first (RULES R10.5):** check the current documentation of a library before writing code against it; AI features use LangChain per its latest docs. Don't trust remembered versions or APIs.
+
 ## Work rules
 - Work **phase by phase, milestone by milestone** as in PLAN.md. Don't start later-phase features unasked.
 - Build features as **vertical slices**: migration → API → UI → tests, in one change.
