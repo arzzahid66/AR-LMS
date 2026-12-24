@@ -117,3 +117,16 @@ Challans: preview students have `discounts`, `total_minor`, `held_heads`, state 
 - Frontend can now use those three. e2e 18 not re-run: a user who set the limit no longer gets instant approval.
 - Unchanged: discounts approved before 0014 stay approved; a second account or a colleague can still be used (audited).
 
+
+## Security (re-check S1-S3 + web)
+**Verdict: PASS.** S1-S4 closed; no critical, high or medium open. Web reviewed as committed in 54c1381, by reading the code (no browser run); discount screen edits made after it are not covered.
+- **Ran** (own container, code of 2420366, since a merge was open): discounts, fees API, tenant isolation and roles tests 49 passed, 0 failed; 4 own probes passed; vitest `lib/fee-desk lib/school` 38 passed; `pnpm audit --prod` clean.
+- **S1 closed.** Whoever set the limit gets `pending` and 403 on approving it; also by raw SQL, after someone else saves the same value, and in 8 parallel "raise + ask" runs. Another person's request within the limit is still automatic. Left: a colleague or a second account (audited).
+- **S2 closed.** Class fee or limit lowered during a run: 409, no challan, line or number used; the next run holds that student.
+- **S3 closed.** Fixed, percent and waiver lines without their charge, or before it, are refused; charge first works.
+- **S4 closed.** Stored lines are labelled as at issue; "Total payable now" is the live figure, with a note when they differ.
+- **Server actions:** API mode only, ids, decision and tab checked, no open redirect, no HTML injection; the API decides permission, branch and module.
+- **Role editor, no escalation:** the API compares what changed. Someone without `fees.approve` can save a role that already has it, but adding or removing it is 403; a key the API does not know is 422.
+- **W1 low, fss-frontend** (`permission-matrix.tsx:74`): kept unknown keys are sent as hidden inputs, so a person could save a right they never saw. Not reachable now (the API returns only catalog keys). Fix: show them as read-only text.
+- **W2 low, fss-backend, older than this slice** (`iam.py`, `set_role_permissions`): the form sends the full list, so a stale page puts back a right another admin just removed (confirmed at API level; the saver must hold it; audited). Fix: send the loaded list too and answer 409 if it changed.
+- **Info, owner:** `fees.view` holders see discount reasons, decision notes and staff names of their branches only; not on the printed challan. Accept, or show reasons only with `fees.waive` / `fees.approve`.
