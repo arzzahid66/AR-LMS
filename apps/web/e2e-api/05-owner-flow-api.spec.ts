@@ -118,6 +118,7 @@ test("switch to plan B turns on its modules; a module switch overrides", async (
   await page.getByLabel("Plan", { exact: true }).selectOption({ label: `Plan ${PLAN_B}` });
   await saved(() => page.getByRole("button", { name: "Set plan" }).click());
   await expect.poll(async () => ((await (await tenant(request, SLUG)).json()).modules as string[]).sort()).toEqual(["attendance", "fees", "students"]);
+  await expect(page.getByLabel("Plan", { exact: true }).locator("option:checked")).toHaveText(`Plan ${PLAN_B}`); // not back to plan A
   await page.reload();
   const fees = page.getByRole("switch", { name: "Fees" });
   await expect(fees).toHaveAttribute("aria-checked", "true");

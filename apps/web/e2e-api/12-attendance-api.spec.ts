@@ -165,3 +165,95 @@ test("office reads the monthly report; a future date is explained", async ({ pag
   await page.getByRole("link", { name: "Go to today" }).click();
   await expect(page.getByLabel("Date")).toHaveValue(state.today);
 });
+
+test("a student already marked today by the old section: a clear message, taps kept, save works", async ({ page, request }) => {
+  const admin = (await call(request, null, "POST", "/auth/login", { username: "admin", password: PW })).access_token as string;
+  const api = (method: string, path: string, data?: unknown) => call(request, admin, method, path, data);
+  const add = async (first_name: string, section_id: string, roll_no: number) =>
+    (await api("POST", "/students", { first_name, last_name: RUN, section_id, roll_no, guardians: [{ first_name: "Guardian", relation: "father" }] })).id as string;
+  const moved = await add("Dawood", state.mine, 4);
+  await add("Erum", state.other, 1);
+  const move = (section_id: string) => api("PUT", `/students/${moved}/enrollment`, { section_id, roll_no: 4 });
+  await move(state.other);
+
+  await signIn(page, "admin");
+  await page.goto(`/admin/attendance/${state.other}`);
+  await expect(mark(page, "Present", "Dawood")).toBeVisible(); // the sheet that will go stale
+  await mark(page, "Absent", "Erum").click();
+
+  await move(state.mine);
+  const sheet = (await api("GET", `/attendance/sections/${state.mine}`)) as { students: { enrollment_id: string }[] };
+  await api("PUT", `/attendance/sections/${state.mine}`, { date: state.today, records: sheet.students.map((s) => ({ enrollment_id: s.enrollment_id, status: "P" })) });
+  await move(state.other);
+
+  await page.getByRole("button", { name: "Save attendance (2)" }).click();
+  await expect(main(page).getByRole("alert")).toContainText("already marked today in their previous section, so nothing was saved");
+  await expect(mark(page, "Present", "Dawood")).toHaveCount(0);
+  await expect(mark(page, "Absent", "Erum")).toHaveAttribute("aria-pressed", "true");
+  expect(await noHScroll(page)).toBe(true);
+  // Small phone: the long message and Save are both on screen, and the bar leaves the list usable.
+  await page.setViewportSize({ width: 360, height: 640 });
+  await expect(main(page).getByRole("alert")).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Save attendance (1)" })).toBeInViewport({ ratio: 1 });
+  expect((await main(page).getByRole("alert").locator("..").boundingBox())!.height).toBeLessThan(320);
+  await page.getByRole("button", { name: "Save attendance (1)" }).click();
+  await expect(page.getByRole("status")).toContainText("Attendance saved.");
+});
+
+test("section changed on the student screen: each section's monthly report keeps only its own marks", async ({ page, request }) => {
+  const admin = (await call(request, null, "POST", "/auth/login", { username: "admin", password: PW })).access_token as string;
+  const api = (method: string, path: string, data?: unknown) => call(request, admin, method, path, data);
+  const branch = ((await api("GET", "/branches")) as { id: string; is_main: boolean }[]).find((b) => b.is_main)!.id;
+  const klass = (await api("POST", "/students/classes", { name: `Move ${RUN}`, level_order: 1, branch_id: branch })).id as string;
+  const [from, to] = [
+    (await api("POST", "/students/sections", { name: "A", class_id: klass })).id as string,
+    (await api("POST", "/students/sections", { name: "B", class_id: klass })).id as string,
+  ];
+  const add = async (first_name: string, section_id: string, roll_no: number) =>
+    (await api("POST", "/students", { first_name, last_name: RUN, section_id, roll_no, guardians: [{ first_name: "Guardian", relation: "father" }] })).id as string;
+  const moved = await add("Farid", from, 5);
+  await add("Gul", to, 9);
+  const markAll = async (section: string, date: string, status: string) => {
+    const sheet = (await api("GET", `/attendance/sections/${section}?date=${date}`)) as { students: { enrollment_id: string }[] };
+    await api("PUT", `/attendance/sections/${section}`, { date, records: sheet.students.map((s) => ({ enrollment_id: s.enrollment_id, status })) });
+  };
+  await markAll(from, state.yesterday, "L");
+  await markAll(from, state.today, "A");
+  await markAll(to, state.yesterday, "P");
+
+  await signIn(page, "admin");
+  await page.goto(`/admin/students/${moved}`);
+  await page.getByLabel("Class and section").selectOption({ label: `Move ${RUN} - B` });
+  await page.getByRole("button", { name: "Save class" }).click();
+  await expect(page.locator("p").filter({ hasText: new RegExp(`^Move ${RUN} - B`) })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Save class" })).toBeEnabled();
+  // The form must not fall back to the old section: saving again would move the student back.
+  await expect.soft(page.getByLabel("Class and section").locator("option:checked")).toHaveText(`Move ${RUN} - B`);
+
+  const row = (name: string) => main(page).locator("li", { hasText: `${name} ${RUN}` }).first();
+  const report = async (section: string) => {
+    await page.goto(`/admin/attendance/${section}/report?month=${state.today.slice(0, 7)}`);
+    await expect(row("Farid")).toBeVisible();
+    expect(await noHScroll(page)).toBe(true);
+    await row("Farid").getByText("Day by day").click();
+    return row("Farid").getByRole("listitem").evaluateAll((all) => all.map((x) => x.getAttribute("aria-label")!.split(": ")[1]));
+  };
+  // Old section: both marks stay, although the student has left.
+  expect(await report(from)).toEqual(["Late", "Absent"]);
+  await expect(row("Farid")).toContainText("Absent: 1");
+  await expect(row("Farid")).toContainText("Late: 1");
+  // New section: listed, with none of the old section's marks.
+  expect(await report(to)).toEqual(["Not marked"]);
+  await expect(row("Farid")).not.toContainText("Late: 1");
+  await expect(row("Farid")).not.toContainText("Absent: 1");
+  await expect(row("Gul")).toContainText("Present: 1");
+  // Today's mark belongs to the old section, so the new sheet leaves the student out.
+  await page.goto(`/admin/attendance/${to}`);
+  await expect(mark(page, "Present", "Gul")).toBeVisible();
+  await expect(mark(page, "Present", "Farid")).toHaveCount(0);
+
+  // A past day nobody had marked, saved by the new section, shows there only.
+  await markAll(to, addDays(state.today, -2), "HD");
+  expect(await report(to)).toEqual(["Half day", "Not marked"]);
+  expect(await report(from)).toEqual(["Late", "Absent"]);
+});

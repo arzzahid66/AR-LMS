@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { CollectForm } from "@/components/fee-desk/collect-form";
 import { FeeProblem, Line, rupees } from "@/components/fee-desk/bits";
-import { NoAccess, PageHeader, RowLink } from "@/components/school/bits";
+import { NoAccess, PageHeader, Pill, RowLink } from "@/components/school/bits";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardDescription } from "@/components/ui/card";
 import { fieldClass } from "@/components/ui/field";
-import { formatMonth } from "@/lib/format";
+import { sessionOwner } from "@/lib/auth/api";
+import { formatDateTime, formatMonth } from "@/lib/format";
 import { getT } from "@/lib/i18n";
 import { formatRupees } from "@/lib/money";
 import { settingsUser } from "@/lib/school/access";
@@ -26,6 +27,9 @@ export async function ApiCollectPage({ q, studentId }: { q?: string; studentId?:
     const s = r.data;
     // Oldest month first, the order the API pays them in.
     const open = s.challans.filter((c) => c.balance_minor > 0).sort((a, b) => a.period.localeCompare(b.period));
+    // Money taken today, without reversal entries: what a cashier must see before taking it again.
+    const today = s.payments.filter((p) => p.received_today && !p.reverses_payment_id);
+    const owner = await sessionOwner(me.id);
     return (
       <div className="flex max-w-2xl flex-col gap-4">
         {header}
@@ -53,7 +57,45 @@ export async function ApiCollectPage({ q, studentId }: { q?: string; studentId?:
             <CardDescription>{t("fd.collect.nothing")}</CardDescription>
           )}
         </Card>
-        {!s.can_collect ? <NoAccess /> : open.length > 0 ? <CollectForm key={s.student_id} studentId={s.student_id} balanceMinor={s.balance_minor} /> : null}
+        {/* Always mounted (it hides itself when nothing is due), so its messages survive the page refresh. */}
+        {!s.can_collect ? (
+          <NoAccess />
+        ) : (
+          <CollectForm
+            key={s.student_id}
+            owner={owner}
+            studentId={s.student_id}
+            balanceMinor={s.balance_minor}
+            today={today.map((p) => ({ id: p.id, receipt_no: p.receipt_no, amount_minor: p.amount_minor, received_by_name: p.received_by_name, reversed: p.reversed_by_payment_id !== null }))}
+          />
+        )}
+        {/* Always shown: a cashier with an unanswered payment is told to look here first. */}
+        <section aria-labelledby="paid-today" className="flex flex-col gap-2">
+          <h2 id="paid-today" className="text-lg font-semibold">
+            {t("fd.collect.today")}
+          </h2>
+          {today.length === 0 ? <p className="text-sm text-muted-foreground">{t("fd.collect.noneToday")}</p> : null}
+          <ul className="flex flex-col gap-2">
+            {today.map((p) => (
+              <li key={p.id}>
+                <RowLink href={`/admin/fees/receipts/${p.id}`}>
+                  <span className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold">{p.receipt_no}</span>
+                    <span className="tabular-nums">{formatRupees(p.amount_minor)}</span>
+                  </span>
+                  <span className="break-words text-xs text-muted-foreground">
+                    {formatDateTime(p.received_at)} · {t(`fd.method.${p.method}`)} · {p.received_by_name}
+                  </span>
+                  {p.reversed_by_receipt_no ? (
+                    <span>
+                      <Pill tone="warn">{t("fees.reversedBy", { receipt: p.reversed_by_receipt_no })}</Pill>
+                    </span>
+                  ) : null}
+                </RowLink>
+              </li>
+            ))}
+          </ul>
+        </section>
         <Link href="/admin/fees/collect" className={buttonVariants({ variant: "outline" })}>
           {t("collect.findAnother")}
         </Link>
@@ -82,6 +124,11 @@ export async function ApiCollectPage({ q, studentId }: { q?: string; studentId?:
         </Card>
       ) : (
         <ul className="flex flex-col gap-2">
+          {found.data[0]?.more_matches ? (
+            <li role="status" className="rounded-md bg-warning px-3 py-2 text-sm text-warning-foreground">
+              {t("fd.collect.moreMatches", { count: String(found.data.length) })}
+            </li>
+          ) : null}
           {found.data.map((s) => (
             <li key={s.student_id}>
               <RowLink href={`/admin/fees/collect?student=${s.student_id}`}>

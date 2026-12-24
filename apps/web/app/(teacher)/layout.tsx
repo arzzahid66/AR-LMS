@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { SchoolStoreProvider } from "@/components/admin/school-store";
 import { logout } from "@/lib/auth/actions";
-import { requireUser } from "@/lib/auth/api";
+import { requireUser, sessionOwner } from "@/lib/auth/api";
 import { getT } from "@/lib/i18n";
 import { can } from "@/lib/school/permissions";
 import { requireRole } from "@/lib/session";
@@ -37,7 +37,7 @@ async function ApiTeacherLayout({ children }: { children: ReactNode }) {
     ...(can(me.permissions, "students.view") ? [{ href: "/admin/students", label: t("nav.students") }] : []),
   ];
   return (
-    <AppShell role="teacher" school={school} admin={me.username} menu={menu} signOutAction={logout}>
+    <AppShell role="teacher" school={school} admin={me.username} menu={menu} signOutAction={logout} owner={await sessionOwner(me.id)}>
       {children}
     </AppShell>
   );

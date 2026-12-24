@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { SchoolStoreProvider } from "@/components/admin/school-store";
 import { logout } from "@/lib/auth/actions";
-import { requireUser } from "@/lib/auth/api";
+import { requireUser, sessionOwner } from "@/lib/auth/api";
 import { getT } from "@/lib/i18n";
 import { attendanceHref, settingsItems } from "@/lib/school/permissions";
 import { requireRole } from "@/lib/session";
@@ -44,7 +44,7 @@ async function ApiAdminLayout({ children }: { children: ReactNode }) {
   ];
   if (menu.length === 1) redirect("/home");
   return (
-    <AppShell role="admin" school={school} admin={me.username} menu={menu} signOutAction={logout}>
+    <AppShell role="admin" school={school} admin={me.username} menu={menu} signOutAction={logout} owner={await sessionOwner(me.id)}>
       {children}
     </AppShell>
   );

@@ -43,6 +43,7 @@ describe("input checks", () => {
   it("maps the API's refusals", () => {
     expect(attendanceErrorKey("No current academic session is set")).toBe("rc.err.noSession");
     expect(attendanceErrorKey("date is outside the current session")).toBe("rc.err.outside");
+    expect(attendanceErrorKey("a student was already marked for this day in their previous section; reload the sheet")).toBe("rc.err.markedElsewhere");
     expect(attendanceErrorKey("something else")).toBeNull();
   });
 });

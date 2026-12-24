@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { NavLinks } from "@/components/nav-links";
 import { PoweredBy } from "@/components/powered-by";
+import { SignOutForm } from "@/components/sign-out-form";
 import { Button } from "@/components/ui/button";
 import { signOut } from "@/lib/auth-actions";
 import { getT } from "@/lib/i18n";
@@ -17,6 +18,7 @@ export function AppShell({
   school,
   admin,
   signOutAction,
+  owner,
   menu,
   children,
 }: {
@@ -28,6 +30,8 @@ export function AppShell({
   admin?: string;
   /** Sign-out action override (the console passes the platform one, so school pages never bundle it). */
   signOutAction?: () => Promise<void>;
+  /** API-mode school areas: see SignOutForm. */
+  owner?: string;
   children: ReactNode;
 }) {
   const t = getT();
@@ -50,11 +54,11 @@ export function AppShell({
           <p className="truncate text-base font-semibold leading-tight">{title}</p>
           <p className="truncate text-xs opacity-90">{admin ?? t("shell.signedInAs", { role: t(`role.${role}`) })}</p>
         </div>
-        <form action={signOutAction ?? signOut}>
+        <SignOutForm action={signOutAction ?? signOut} owner={owner}>
           <Button type="submit" variant="ghost" className="px-3 text-primary-foreground hover:bg-white/15">
             {t("shell.signOut")}
           </Button>
-        </form>
+        </SignOutForm>
       </header>
 
       <div className="border-b md:hidden print:hidden">

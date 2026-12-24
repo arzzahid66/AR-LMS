@@ -60,7 +60,7 @@ export function NewUserForm({ roles, branches, allBranches }: { roles: Option[];
         {roles.length > 0 ? (
           <>
             <FormField id="nu-role" label={t("sch.users.role")} error={errors.role_id} hint={t("sch.users.roleHint")}>
-              <select name="role_id" defaultValue={v.role_id ?? ""} className={fieldClass} {...fieldAria("nu-role", errors.role_id)}>
+              <select key={v.role_id ?? ""} name="role_id" defaultValue={v.role_id ?? ""} className={fieldClass} {...fieldAria("nu-role", errors.role_id)}>
                 <option value="">{t("sch.users.noRole")}</option>
                 {roles.map((r) => (
                   <option key={r.id} value={r.id}>
@@ -70,7 +70,7 @@ export function NewUserForm({ roles, branches, allBranches }: { roles: Option[];
               </select>
             </FormField>
             <FormField id="nu-branch" label={t("sch.users.branch")} error={errors.branch_id}>
-              <select name="branch_id" defaultValue={v.branch_id ?? ""} className={fieldClass} {...fieldAria("nu-branch", errors.branch_id)}>
+              <select key={v.branch_id ?? ""} name="branch_id" defaultValue={v.branch_id ?? ""} className={fieldClass} {...fieldAria("nu-branch", errors.branch_id)}>
                 {allBranches ? <option value="">{t("sch.allBranches")}</option> : null}
                 {branches.map((b) => (
                   <option key={b.id} value={b.id}>

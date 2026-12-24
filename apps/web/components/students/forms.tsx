@@ -27,7 +27,8 @@ export type Option = { id: string; name: string };
 function Select({ id, name, label, options, value, error, blank, hint }: { id: string; name: string; label: string; options: Option[]; value?: string; error?: string; blank?: string; hint?: string }) {
   return (
     <FormField id={id} label={label} error={error} hint={hint}>
-      <select name={name} defaultValue={value ?? ""} className={fieldClass} {...fieldAria(id, error)}>
+      {/* React resets a form after its action, and a select then falls back to its first default. The key gives it the saved value as the new default. */}
+      <select key={value ?? ""} name={name} defaultValue={value ?? ""} className={fieldClass} {...fieldAria(id, error)}>
         {blank !== undefined ? <option value="">{blank}</option> : null}
         {options.map((o) => (
           <option key={o.id} value={o.id}>

@@ -62,13 +62,13 @@ export function CreateSchoolForm({ plans }: { plans: { id: string; name: string 
         <AuthInput name="host" label={t("platform.form.host")} defaultValue={v.host} error={errors.host} hint={t("platform.form.hostHint")} autoCapitalize="none" spellCheck={false} autoComplete="off" />
         <div className="grid gap-3 md:grid-cols-2">
           <FormField id="cs-status" label={t("schools.col.status")} error={errors.status}>
-            <select name="status" defaultValue={v.status ?? "trial"} className={fieldClass} {...fieldAria("cs-status", errors.status)}>
+            <select key={v.status ?? "trial"} name="status" defaultValue={v.status ?? "trial"} className={fieldClass} {...fieldAria("cs-status", errors.status)}>
               <option value="trial">{t("status.trial")}</option>
               <option value="active">{t("status.active")}</option>
             </select>
           </FormField>
           <FormField id="cs-plan" label={t("platform.plan")} error={errors.plan_id} hint={t("platform.form.planHint")}>
-            <select name="plan_id" defaultValue={v.plan_id ?? ""} className={fieldClass} {...fieldAria("cs-plan", errors.plan_id)}>
+            <select key={v.plan_id ?? ""} name="plan_id" defaultValue={v.plan_id ?? ""} className={fieldClass} {...fieldAria("cs-plan", errors.plan_id)}>
               <option value="">{t("platform.form.noPlan")}</option>
               {plans.map((p) => (
                 <option key={p.id} value={p.id}>

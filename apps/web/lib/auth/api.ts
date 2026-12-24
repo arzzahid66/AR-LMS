@@ -56,6 +56,11 @@ export async function currentSlug(): Promise<string> {
   return schoolSlug((await cookies()).get(SCHOOL_COOKIE)?.value);
 }
 
+/** Who this tab's kept data belongs to: the school and the user. */
+export async function sessionOwner(userId: string): Promise<string> {
+  return `${await currentSlug()}:${userId}`;
+}
+
 /** Set both token cookies (server actions and route handlers only). */
 export async function setTokenCookies(pair: TokenPair): Promise<void> {
   const jar = await cookies();

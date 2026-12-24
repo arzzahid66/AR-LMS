@@ -10,6 +10,7 @@ const KNOWN: Record<string, MessageKey> = {
   "every student needs a status": "rc.err.listChanged",
   "a student is not in this section": "rc.err.listChanged",
   "a student appears twice": "rc.err.listChanged",
+  "a student was already marked for this day in their previous section; reload the sheet": "rc.err.markedElsewhere",
 };
 
 export function attendanceErrorKey(detail: string): MessageKey | null {

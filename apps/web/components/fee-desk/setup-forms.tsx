@@ -35,7 +35,7 @@ export function HeadForm({ head }: { head?: Head }) {
       </FormField>
       <label className="flex flex-col gap-1 text-sm font-medium">
         {t("fd.setup.frequency")}
-        <select name="frequency" defaultValue={v.frequency ?? head?.frequency ?? "monthly"} className={fieldClass}>
+        <select key={v.frequency ?? head?.frequency ?? "monthly"} name="frequency" defaultValue={v.frequency ?? head?.frequency ?? "monthly"} className={fieldClass}>
           {FREQUENCIES.map((f) => (
             <option key={f} value={f}>
               {t(`fd.freq.${f}`)}
@@ -45,7 +45,7 @@ export function HeadForm({ head }: { head?: Head }) {
       </label>
       <label className="flex flex-col gap-1 text-sm font-medium">
         {t("fd.setup.kind")}
-        <select name="kind" defaultValue={v.kind ?? head?.kind ?? "primary"} className={fieldClass}>
+        <select key={v.kind ?? head?.kind ?? "primary"} name="kind" defaultValue={v.kind ?? head?.kind ?? "primary"} className={fieldClass}>
           {KINDS.map((k) => (
             <option key={k} value={k}>
               {t(`fd.kind.${k}`)}

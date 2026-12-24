@@ -1,8 +1,9 @@
+import { SignOutForm } from "@/components/sign-out-form";
 import { notFound } from "next/navigation";
 import { AuthPage } from "@/components/auth/auth-page";
 import { ChangePasswordForm } from "@/components/auth/change-password-form";
 import { Button } from "@/components/ui/button";
-import { requireUser } from "@/lib/auth/api";
+import { requireUser, sessionOwner } from "@/lib/auth/api";
 import { logout } from "@/lib/auth/actions";
 import { getT } from "@/lib/i18n";
 import { getCurrentTenant, isApiMode } from "@/lib/tenant";
@@ -21,11 +22,11 @@ export default async function ChangePasswordPage() {
       title={t("auth.change.title")}
       description={me.must_change_password ? t("auth.change.firstLogin") : undefined}
       footer={
-        <form action={logout}>
+        <SignOutForm action={logout} owner={await sessionOwner(me.id)}>
           <Button type="submit" variant="outline" className="w-full">
             {t("shell.signOut")}
           </Button>
-        </form>
+        </SignOutForm>
       }
     >
       <ChangePasswordForm username={me.username} />

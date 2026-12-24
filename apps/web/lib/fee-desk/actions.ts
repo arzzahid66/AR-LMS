@@ -5,7 +5,9 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { components } from "@fss/api-client";
 import type { AuthFormState } from "@/lib/auth/form-state";
+import { sessionOwner } from "@/lib/auth/api";
 import { readAmount } from "@/lib/fee-desk/amount";
+import { feeErrorKey } from "@/lib/fee-desk/errors";
 import { feeMessage } from "@/lib/fee-desk/message";
 import { getT } from "@/lib/i18n";
 import { isForwardedAction, isPlatformRequest } from "@/lib/platform/request";
@@ -147,27 +149,51 @@ const paymentSchema = z.object({
   reference: z.string().trim().max(100).nullable(),
   idempotency_key: z.uuid(),
 });
-export type PaymentInput = z.infer<typeof paymentSchema>;
+/** `owner` is the school and user the attempt was made by; `resend` means it may already have been saved. */
+export type PaymentInput = z.infer<typeof paymentSchema> & { owner: string; resend: boolean };
 
-/** `repeated`: the API already had this request (200), so no new money was recorded now. */
-export type CollectResult = { ok: true; id: string; repeated: boolean } | { ok: false; error: string };
-export async function collectPayment(input: PaymentInput): Promise<CollectResult> {
+/**
+ * `repeated`: the API already had this request (200), so no new money was recorded now.
+ * `settled`: the API's answer closes the attempt; otherwise the browser must keep its key.
+ */
+export type CollectResult =
+  | { ok: true; id: string; repeated: boolean }
+  | { ok: false; settled: boolean; overBalance?: boolean; error: string };
+export async function collectPayment({ owner, resend, ...input }: PaymentInput): Promise<CollectResult> {
   await requireApiMode();
+  const t = getT();
   const parsed = paymentSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: generic() };
+  if (!parsed.success) return { ok: false, settled: !resend, error: generic() };
+  // The session may have changed since the page was drawn: never send one person's payment as another.
+  const me = await scall((c) => c.GET("/api/v1/auth/me", { cache: "no-store", signal: signal() }));
+  if (me.kind !== "ok") return { ok: false, settled: false, error: t("fd.err.unknownOutcome") };
+  if ((await sessionOwner(me.data.id)) !== owner) {
+    refresh();
+    return { ok: false, settled: !resend, error: t("fd.err.otherUser") };
+  }
   let status = 0;
   const r = await scall(async (c) => {
     const res = await c.POST("/api/v1/fees/payments", { body: parsed.data, signal: signal() });
     status = res.response.status;
     return res;
   });
-  if (r.kind === "unavailable") return { ok: false, error: getT()("fd.err.unknownOutcome") };
-  if (r.kind !== "ok") {
-    refresh(); // the balance on screen may be out of date
-    return { ok: false, error: feeMessage(r) };
-  }
+  if (r.kind === "unavailable") return { ok: false, settled: false, error: t("fd.err.unknownOutcome") };
+  refresh(); // the balance on screen may be out of date
+  if (r.kind === "ok") return { ok: true, id: r.data.id, repeated: status === 200 };
+  // 403 / 404 come before the API looks up the key: on a resend they say nothing about the earlier send.
+  const settled = r.kind === "invalid" || !resend;
+  const overBalance = r.kind === "invalid" && feeErrorKey(r.detail) === "fd.err.overBalance";
+  return { ok: false, settled, overBalance, error: feeMessage(r) };
+}
+
+/** Draws the page again, so "Paid today" is current before an unanswered payment is decided on. */
+export async function refreshPaidToday(): Promise<boolean> {
+  await requireApiMode();
+  // Also renews an expired session here, where a failure leaves the screen as it is.
+  const me = await scall((c) => c.GET("/api/v1/auth/me", { cache: "no-store", signal: signal() }));
+  if (me.kind !== "ok") return false;
   refresh();
-  return { ok: true, id: r.data.id, repeated: status === 200 };
+  return true;
 }
 
 /** On success, opens the reversing entry's receipt. */

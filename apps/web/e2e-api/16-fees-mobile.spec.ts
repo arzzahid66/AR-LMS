@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 
 // M4 fees PWA/mobile pass at 4 widths. al-noor is read-only. Money is written only in city-grammar, on a reusable
 // class with long names and a Rs 1,234,567.50 fee; the payment taken here is reversed so the next run starts equal.
@@ -258,4 +258,109 @@ test("al-noor read-only: overview, defaulters, role editor", async ({ page, requ
   await check(page, "/admin/fees/defaulters", "defaulters");
   await check(page, `/admin/settings/roles/${roles.find((r) => r.key === "accountant")!.id}`, "role-reverse");
   await expect(page.getByRole("checkbox", { name: "Fees: Reverse" })).toBeVisible();
+});
+
+// Demo fixes: what a cashier reads after Save must be on screen on a small phone, also on a slow or dead line.
+const SMALL = { width: 360, height: 640 };
+const seen = async (...items: Locator[]) => {
+  for (const item of items) await expect.soft(item).toBeInViewport({ ratio: 1 });
+};
+
+test("small phone: refused, lost and slow saves say so without scrolling", async ({ page, context, request }) => {
+  test.setTimeout(180_000);
+  await reverseAll(request);
+  const admin = await login(request, "admin");
+  const elsewhere = (amount_minor: number) =>
+    call(request, admin, "POST", "/fees/payments", { student_id: student, amount_minor, method: "cash", idempotency_key: crypto.randomUUID() });
+  await signIn(page, "accountant");
+  const url = `/admin/fees/collect?student=${student}`;
+  const save = page.getByRole("button", { name: /^Save payment of/ });
+  const notice = page.locator("main").getByRole("alert");
+  const toCheckScreen = async (amount: string) => {
+    await page.setViewportSize(SMALL);
+    await page.goto(url);
+    await page.getByLabel("Amount received (Rs)").fill(amount);
+    await page.getByRole("button", { name: "Check payment" }).click();
+    await expect(save).toBeVisible();
+  };
+
+  // Someone else took part of it: the form comes back with the reason and the other receipt.
+  await toCheckScreen("1234567.50");
+  await elsewhere(100000);
+  await save.click();
+  await expect(notice).toContainText("Another payment was recorded");
+  await seen(notice);
+  await snap(page, "../m4-demo-fixes/refused-other");
+  await checkHere(page, "refused notice");
+
+  // No connection at all: the attempt is kept, its card and the check button are on screen.
+  await toCheckScreen("500");
+  await context.setOffline(true);
+  await save.click();
+  const pending = page.getByRole("region", { name: "A payment has no answer yet" });
+  const again = page.getByRole("button", { name: "Check or save this payment" });
+  await page.setViewportSize(SMALL);
+  await expect(notice).toContainText("we do not know if it was saved");
+  const forget = page.getByRole("button", { name: "Already collected another way, forget it" });
+  await expect(pending).toContainText("Today's payments could not be loaded");
+  await expect(forget).toBeEnabled();
+  await seen(notice, again, forget);
+  await snap(page, "../m4-demo-fixes/no-answer");
+  await context.setOffline(false);
+  await page.reload();
+  await page.setViewportSize(SMALL);
+  await expect(forget).toBeEnabled();
+  await expect(pending).toContainText(/Tried on \d/);
+  await seen(again, forget);
+  await snap(page, "../m4-demo-fixes/no-answer-reload");
+  await checkHere(page, "no answer after reload");
+
+  // Slow line: the button says it is working and cannot be pressed twice.
+  await page.setViewportSize(SMALL);
+  await page.route("**/*", async (route) => {
+    if (route.request().method() === "POST") await new Promise((done) => setTimeout(done, 3000));
+    await route.fallback();
+  });
+  await again.click();
+  const busy = pending.getByRole("button", { name: "Saving..." }).or(pending.getByRole("button", { name: "Saving…" }));
+  await expect(busy).toBeDisabled();
+  await seen(busy);
+  await expect(page).toHaveURL(/\/receipts\//);
+  await page.unrouteAll();
+
+  // Everything taken meanwhile: nothing left to collect, still the reason on screen.
+  await toCheckScreen("500");
+  const left = ((await call(request, admin, "GET", `/fees/students/${student}`)) as { balance_minor: number }).balance_minor;
+  await elsewhere(left);
+  await save.click();
+  await expect(notice).toContainText("Another payment was recorded");
+  await seen(notice);
+  await check(page, url, "../m4-demo-fixes/paid-today");
+
+  // A search with more than 20 matches.
+  await check(page, "/admin/fees/collect?q=a");
+  await expect(page.locator("main").getByRole("status")).toContainText("More than 20 matches");
+  await reverseAll(request);
+});
+
+// Seed names are short and a challan cannot be issued already overdue, so long names are put into the page.
+test("al-noor read-only: defaulters with a full phone as a call link, long names", async ({ page }) => {
+  await signIn(page, "admin", "al-noor");
+  await page.goto("/admin/fees/defaulters");
+  const rows = page.locator("main li").filter({ has: page.locator('a[href^="tel:"]') });
+  const tel = rows.first().locator('a[href^="tel:"]');
+  await expect(tel).not.toContainText("*");
+  for (const [w, h] of SIZES) {
+    await page.setViewportSize({ width: w, height: h });
+    await rows.first().evaluate(
+      (li, [name, guardian]) => {
+        li.querySelector("a")!.textContent = name!;
+        li.querySelector('a[href^="tel:"]')!.parentElement!.firstChild!.textContent = guardian!;
+      },
+      [`${FIRST} ${LAST}`, `Muhammad Ghulam Mustafa ${LAST}`],
+    );
+    expect((await tel.boundingBox())!.height, `tel ${w}`).toBeGreaterThanOrEqual(43.5);
+    expect.soft(await audit(page), `${w} defaulters, long names`).toEqual(fine);
+    if (w === 360) await snap(page, "../m4-demo-fixes/defaulters");
+  }
 });

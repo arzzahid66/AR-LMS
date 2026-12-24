@@ -39,7 +39,7 @@ export function PlanForm({ schoolId, plans, currentPlanId }: { schoolId: string;
       <input type="hidden" name="school_id" value={schoolId} />
       <FormAlert message={formError} />
       <FormField id="plan-id" label={t("platform.plan")} error={errors.plan_id} hint={t("platform.planHint")}>
-        <select name="plan_id" defaultValue={currentPlanId ?? ""} className={fieldClass} {...fieldAria("plan-id", errors.plan_id)}>
+        <select key={currentPlanId ?? ""} name="plan_id" defaultValue={currentPlanId ?? ""} className={fieldClass} {...fieldAria("plan-id", errors.plan_id)}>
           <option value="">{t("platform.pickPlan")}</option>
           {plans.map((p) => (
             <option key={p.id} value={p.id}>

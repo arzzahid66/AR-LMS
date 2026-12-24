@@ -249,7 +249,7 @@ test("dropped answer: saving again gives the same receipt, shown as reversed onc
   const principal = await login(request, "principal");
   await call(request, principal, "POST", `/fees/payments/${lost.id}/reverse`, { reason: "QA retry check" });
 
-  await saveButton(page).click();
+  await page.getByRole("button", { name: "Check or save this payment" }).click();
   await expect(page).toHaveURL(new RegExp(`/admin/fees/receipts/${lost.id}\\?repeat=1`));
   await expect(page.getByText("No new money was recorded now.")).toBeVisible();
   await expect(receipt(page).getByRole("alert")).toContainText("REVERSED");
@@ -267,7 +267,9 @@ test("more than the balance is refused, on screen and when someone else paid mea
   const accountant = await login(request, "accountant");
   await call(request, accountant, "POST", "/fees/payments", { student_id: students[THREE], amount_minor: 100000, method: "cash", idempotency_key: crypto.randomUUID() });
   await saveButton(page).click();
-  await expect(main(page).getByRole("alert")).toContainText("The amount is more than the balance.");
+  const [other] = (await feesOf(request, THREE)).payments as { receipt_no: string }[];
+  await expect(main(page).getByRole("alert")).toContainText("Nothing was saved. Another payment was recorded for this student first");
+  await expect(main(page).getByRole("alert")).toContainText(`${other!.receipt_no}: Rs\u00a01,000, received by accountant`);
   expect((await feesOf(request, THREE)).payments).toHaveLength(1);
 });
 
@@ -330,6 +332,13 @@ test("defaulters match the API (al-noor seed, read only)", async ({ page, reques
   await expect(page.getByTestId("defaulter-total")).toContainText(`Students: ${list.count} ·`);
   if (list.count > 0) await expect(main(page).getByRole("link", { name: list.items[0].name }).first()).toBeVisible();
   await noHScroll(page);
+  // Cashiers get the full number as a link to dial (read only).
+  const phones = (list.items as { guardian_phone: string | null }[]).map((d) => d.guardian_phone).filter((p): p is string => !!p);
+  expect(phones.length).toBeGreaterThan(0);
+  expect(phones.filter((p) => p.includes("*"))).toEqual([]);
+  const links = main(page).locator('a[href^="tel:"]');
+  await expect(links).toHaveCount(phones.length);
+  expect((await links.evaluateAll((all) => all.map((x) => x.getAttribute("href")))).sort()).toEqual(phones.map((p) => `tel:${p}`).sort());
 });
 
 test("the role editor shows fees.reverse and keeps it on save", async ({ page, request }) => {
@@ -344,4 +353,31 @@ test("the role editor shows fees.reverse and keeps it on save", async ({ page, r
   await expect(page.getByText("Saved.")).toBeVisible();
   const roles = (await call(request, admin, "GET", "/roles")) as { id: string; permissions: string[] }[];
   expect([...roles.find((r) => r.id === role.id)!.permissions].sort()).toEqual(["fees.manage", "fees.reverse", "fees.view"]);
+});
+
+test("defaulter phones by role (al-noor seed, read only): cashiers get the number in their branch only", async ({ page, request }) => {
+  type Row = { student_id: string; guardian_phone: string | null };
+  const list = async (who: string) =>
+    (await call(request, await login(request, who, "al-noor"), "GET", "/fees/defaulters", undefined, "al-noor")).items as Row[];
+  const all = await list("admin");
+  const cashier = await list("accountant");
+  const mainOnly = await list("accountant-main");
+  expect(cashier).toEqual(all);
+  expect(mainOnly.length).toBeGreaterThan(0);
+  expect(mainOnly.length).toBeLessThanOrEqual(all.length);
+  for (const row of mainOnly) expect(row).toEqual(all.find((a) => a.student_id === row.student_id));
+  expect((await send(request, await login(request, "parent", "al-noor"), "GET", "/fees/defaulters", undefined, "al-noor")).status()).toBe(403);
+
+  for (const [who, rows] of [["accountant", cashier], ["accountant-main", mainOnly]] as const) {
+    await signIn(page, who, "al-noor");
+    await page.goto("/admin/fees/defaulters");
+    await expect(page.getByTestId("defaulter-total")).toContainText(`Students: ${rows.length} ·`);
+    const phones = rows.map((d) => d.guardian_phone).filter((p): p is string => !!p);
+    expect(phones.filter((p) => p.includes("*")), who).toEqual([]);
+    await expect(main(page).locator('a[href^="tel:"]')).toHaveCount(phones.length);
+  }
+  await signIn(page, "parent", "al-noor");
+  await page.goto("/admin/fees/defaulters");
+  await expect.poll(async () => /\/home$/.test(page.url()) || (await page.getByText("No access", { exact: true }).isVisible())).toBe(true);
+  await expect(main(page).locator('a[href^="tel:"]')).toHaveCount(0);
 });

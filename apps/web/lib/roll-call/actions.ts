@@ -21,13 +21,18 @@ export async function saveSheet(input: unknown): Promise<SaveResult> {
   const r = await scall((c) =>
     c.PUT("/api/v1/attendance/sections/{section_id}", { params: { path: { section_id } }, body: { date, records }, signal: signal() }),
   );
-  if (r.kind === "ok") {
+  const refresh = () => {
     revalidatePath("/teacher", "layout");
     revalidatePath("/admin/attendance", "layout");
+  };
+  if (r.kind === "ok") {
+    refresh();
     return { ok: true };
   }
   if (r.kind === "unavailable") return { ok: false, error: t("rc.err.offline") };
   if (r.kind === "not_found") return { ok: false, error: t("sch.err.notFound") };
   const key = attendanceErrorKey(r.detail);
+  // Send the list again without that student; the taps on screen are kept (same section and day).
+  if (key === "rc.err.markedElsewhere") refresh();
   return { ok: false, error: key ? t(key) : r.kind === "forbidden" ? t("sch.err.forbidden") : t("sch.err.generic") };
 }

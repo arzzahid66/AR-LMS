@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { groupPermissions } from "@/lib/school/permissions";
 import { amountInput, readAmount } from "./amount";
-import { attemptKey, newKey, type Attempts } from "./attempt";
+import { clearAllAttempts, clearAttempt, hasAttempt, keepAttempt, newKey, parseAttempt, readAttempt } from "./attempt";
 
 describe("readAmount", () => {
   it("turns typed rupees into exact paisa", () => {
@@ -34,17 +34,82 @@ describe("readAmount", () => {
   });
 });
 
-describe("attemptKey", () => {
-  it("keeps one key per amount and method until cleared", () => {
-    const attempts: Attempts = new Map();
-    const first = attemptKey(attempts, "s1", 100, "cash");
-    expect(attemptKey(attempts, "s1", 100, "cash")).toBe(first);
-    expect(attemptKey(attempts, "s1", 200, "cash")).not.toBe(first);
-    expect(attemptKey(attempts, "s1", 100, "bank")).not.toBe(first);
-    expect(attemptKey(attempts, "s2", 100, "cash")).not.toBe(first);
-    expect(attemptKey(attempts, "s1", 100, "cash")).toBe(first); // back to the first try: same key
-    attempts.clear(); // success
-    expect(attemptKey(attempts, "s1", 100, "cash")).not.toBe(first);
+describe("stored attempt", () => {
+  const attempt = { student_id: "s1", amount_minor: 100, method: "cash", reference: null, idempotency_key: "k1" } as const;
+  const stored = (owner: string, student = "s1") => parseAttempt(readAttempt(owner, student), student);
+  beforeEach(() => {
+    const data: Record<string, string> = {};
+    const storage = {
+      getItem: (k: string) => data[k] ?? null,
+      setItem(k: string, v: string) {
+        Object.defineProperty(storage, k, { value: v, enumerable: true, configurable: true });
+        data[k] = v;
+      },
+      removeItem(k: string) {
+        delete (storage as Record<string, unknown>)[k];
+        delete data[k];
+      },
+    };
+    vi.stubGlobal("sessionStorage", storage);
+  });
+  afterEach(() => {
+    clearAllAttempts();
+    vi.unstubAllGlobals();
+  });
+
+  it("gives back the exact body, only to the same school, user and student", () => {
+    keepAttempt("a:u1", attempt);
+    expect(stored("a:u1")).toEqual(attempt);
+    expect(stored("a:u2")).toBeNull();
+    expect(stored("b:u1")).toBeNull();
+    expect(stored("a:u1", "s2")).toBeNull();
+  });
+
+  it("is gone once cleared, and sign-out clears everyone's", () => {
+    keepAttempt("a:u1", attempt);
+    clearAttempt("a:u1", "s1", "k1");
+    expect(stored("a:u1")).toBeNull();
+    keepAttempt("a:u1", attempt);
+    keepAttempt("b:u2", attempt);
+    sessionStorage.setItem("other", "1");
+    clearAllAttempts();
+    expect([stored("a:u1"), stored("b:u2"), sessionStorage.getItem("other")]).toEqual([null, null, "1"]);
+  });
+
+  it("is not cleared by the answer to another attempt", () => {
+    keepAttempt("a:u1", { ...attempt, idempotency_key: "k2" });
+    clearAttempt("a:u1", "s1", "k1");
+    expect(stored("a:u1")?.idempotency_key).toBe("k2");
+  });
+
+  it("keeps the time, and still reads an attempt stored without a usable one", () => {
+    const made_at = "2026-12-24T05:30:00.000Z";
+    expect(parseAttempt(JSON.stringify({ ...attempt, made_at }), "s1")?.made_at).toBe(made_at);
+    expect(parseAttempt(JSON.stringify(attempt), "s1")).toEqual(attempt);
+    for (const bad of ["yesterday", 5, null]) expect(parseAttempt(JSON.stringify({ ...attempt, made_at: bad }), "s1"), String(bad)).toEqual(attempt);
+  });
+
+  it("knows whether this user, and no other, has an unanswered one", () => {
+    expect(hasAttempt("a:u1")).toBe(false);
+    keepAttempt("a:u1", attempt);
+    expect([hasAttempt("a:u1"), hasAttempt("a:u2"), hasAttempt("b:u1")]).toEqual([true, false, false]);
+  });
+
+  it("survives a browser that refuses storage", () => {
+    const refuse = () => {
+      throw new Error("denied");
+    };
+    vi.stubGlobal("sessionStorage", { getItem: refuse, setItem: refuse, removeItem: refuse });
+    keepAttempt("a:u1", attempt);
+    expect(stored("a:u1")).toEqual(attempt);
+    clearAttempt("a:u1", "s1", "k1");
+    expect(stored("a:u1")).toBeNull();
+  });
+
+  it("ignores text that is not an attempt", () => {
+    for (const bad of ["", "x", "null", JSON.stringify({ ...attempt, student_id: "s2" }), JSON.stringify({ ...attempt, amount_minor: 1.5 }), JSON.stringify({ ...attempt, method: "gold" })]) {
+      expect(parseAttempt(bad, "s1"), bad).toBeNull();
+    }
   });
 
   it("makes UUID v4 keys", () => {

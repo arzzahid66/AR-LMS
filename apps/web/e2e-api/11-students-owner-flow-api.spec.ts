@@ -138,6 +138,7 @@ test("admin adds a section, sets the class teacher, adds a staff member", async 
   await row.getByLabel("Class teacher").selectOption({ label: "Farhan Siddiqui" });
   await row.getByRole("button", { name: "Save", exact: true }).click();
   await expect(row.getByText("Saved.")).toBeVisible({ timeout: 15_000 });
+  await expect(row.getByLabel("Class teacher").locator("option:checked")).toHaveText("Farhan Siddiqui"); // before any reload
   const h = await login(request, "al-noor", "admin");
   const section = async () => (await get(request, h, "/classes") as Json[]).flatMap((c) => c.sections).find((s: Json) => s.name === SEC);
   expect((await section())?.class_teacher_name).toBe("Farhan Siddiqui");

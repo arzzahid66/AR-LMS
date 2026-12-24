@@ -184,16 +184,6 @@ async function saveAndReceipt(page: Page) {
   await expect(page).toHaveURL(/\/admin\/fees\/receipts\//);
   return new URL(page.url()).pathname.split("/").pop()!;
 }
-/** The first POST reaches the server, but its answer never comes back. */
-async function loseNextAnswer(page: Page) {
-  let drop = true;
-  await page.route("**/*", async (route) => {
-    if (route.request().method() !== "POST" || !drop) return route.fallback();
-    drop = false;
-    await route.fetch();
-    return route.abort("connectionreset");
-  });
-}
 async function generateOnScreen(page: Page, month: string, extra: string | null) {
   await page.goto("/admin/fees/generate");
   await page.getByRole("combobox", { name: /^Class/ }).selectOption({ label: CLASS });
@@ -456,13 +446,16 @@ test("two cashiers collect the same balance at once: one payment", async ({ brow
   };
   const pages = [await open(browser, "accountant"), await open(browser, "admin")];
   await Promise.all(pages.map((p) => saveButton(p).click()));
-  // BUG Q1 (fss-frontend): the refused cashier should read "Nothing was saved". The refusal refreshes the page, the
-  // balance is now 0, the form and its message are removed. This asserts today's behaviour; change it with the fix.
   const won = () => pages.filter((p) => p.url().includes("/receipts/"));
   await expect.poll(() => won().length).toBe(1);
   const lost = pages.find((p) => !won().includes(p))!;
+  // The page refreshes to a zero balance; the refused cashier still reads why, and whose receipt took the money.
   await expect(main(lost)).toContainText("Nothing is due for this student.");
-  await expect(main(lost)).not.toContainText("Nothing was saved");
+  const [taken] = (await history(request, "race")).payments;
+  const notice = main(lost).getByRole("alert");
+  await expect(notice).toContainText("Nothing was saved. Another payment was recorded for this student first");
+  await expect(notice.getByRole("link")).toHaveText(new RegExp(`^${taken!.receipt_no}: Rs\\s8,500\\.52, received by (accountant|admin)$`));
+  await expect(main(lost).getByRole("heading", { name: "Paid today" })).toBeVisible();
   await expect(saveButton(lost)).toHaveCount(0);
   expect(won()).toHaveLength(1);
   let h = await history(request, "race");
@@ -486,55 +479,196 @@ test("two cashiers collect the same balance at once: one payment", async ({ brow
   expect(sum(h.challans.map((c) => c.paid_minor))).toBe(700002);
 });
 
-test("lost answer: saving again from the same form gives one payment, even after changing the amount and back", async ({ page, request }) => {
-  await signIn(page, "accountant");
-  await page.goto(collectUrl("drop"));
-  await check(page, "1000");
-  await loseNextAnswer(page);
+const pendingPanel = (page: Page) => page.getByRole("region", { name: "A payment has no answer yet" });
+const checkPayment = (page: Page) => page.getByRole("button", { name: "Check or save this payment" });
+const amountBox = (page: Page) => page.getByLabel("Amount received (Rs)");
+/** Press Save and lose the answer; the server has saved it when `reaches` is true. */
+async function saveWithoutAnswer(page: Page, amount: string, reaches = true) {
+  await check(page, amount);
+  let drop = true;
+  await page.route("**/*", async (route) => {
+    if (route.request().method() !== "POST" || !drop) return route.fallback();
+    drop = false;
+    if (reaches) await route.fetch();
+    return route.abort("connectionreset");
+  });
   await saveButton(page).click();
   await expect(main(page).getByRole("alert")).toContainText("we do not know if it was saved");
-  await page.getByRole("button", { name: "Change" }).click();
-  await check(page, "900");
-  await page.getByRole("button", { name: "Change" }).click();
-  await check(page, "1000");
-  await saveAndReceipt(page);
-  await expect(page.getByText("No new money was recorded now.")).toBeVisible();
-  expect((await history(request, "drop")).payments.map((p) => p.amount_minor)).toEqual([100000]);
-});
+  await expect(pendingPanel(page)).toBeVisible();
+  await page.unrouteAll();
+}
+const paid = async (r: APIRequestContext, amount: number) => (await history(r, "drop")).payments.filter((p) => p.amount_minor === amount).length;
 
-test("KNOWN LIMITATION: after a full reload the same money can be saved twice", async ({ page, request }) => {
+test("lost answer: the attempt survives a reload, and checking it records nothing twice", async ({ page, request }) => {
   await signIn(page, "accountant");
   await page.goto(collectUrl("drop"));
-  await check(page, "500");
-  await loseNextAnswer(page);
-  await saveButton(page).click();
+  await saveWithoutAnswer(page, "1000");
+  await expect(amountBox(page)).toHaveCount(0); // no second amount while this one has no answer
+
+  await page.reload();
+  await expect(pendingPanel(page)).toContainText("Rs 1,000");
+  await expect(amountBox(page)).toHaveCount(0);
+  await expect(main(page).getByRole("heading", { name: "Paid today" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  const stored = await page.evaluate(() => Object.values({ ...sessionStorage }).join(" "));
+  expect(stored).toContain('"amount_minor":100000');
+  expect(stored).not.toContain(students.drop.name);
+  await expect(pendingPanel(page)).toContainText(/Tried on \d{1,2} \w+ \d{4}, \d{2}:\d{2}/);
+
+  // Another lost answer while checking keeps it.
+  await page.route("**/*", (route) => (route.request().method() === "POST" ? route.abort("connectionreset") : route.fallback()));
+  await checkPayment(page).click();
   await expect(main(page).getByRole("alert")).toContainText("we do not know if it was saved");
   await page.unrouteAll();
 
-  await page.reload();
-  // What the cashier sees: only the lower balance. No notice of the payment just saved, no receipt number.
-  await line(page, "Total balance", rs(BOTH - 150000));
-  await expect(main(page)).not.toContainText("RCP-");
-  await expect(main(page).getByRole("alert")).toHaveCount(0);
-  await check(page, "500");
-  await saveAndReceipt(page);
-  await expect(page.getByText("No new money was recorded now.")).toHaveCount(0);
-  const h = await history(request, "drop");
-  expect(h.payments.filter((p) => p.amount_minor === 50000)).toHaveLength(2);
-  expect(h.balance_minor).toBe(BOTH - 200000);
-  await reverse(request, h.payments[0]!.id); // the way out: the principal reverses the extra one
-  expect((await history(request, "drop")).balance_minor).toBe(BOTH - 150000);
+  await checkPayment(page).click();
+  await expect(page).toHaveURL(/\/receipts\/.*\?repeat=1/);
+  await expect(page.getByText("No new money was recorded now.")).toBeVisible();
+  expect((await history(request, "drop")).payments.map((p) => p.amount_minor)).toEqual([100000]);
+  await page.goto(collectUrl("drop"));
+  await expect(pendingPanel(page)).toHaveCount(0);
+  await expect(amountBox(page)).toBeVisible();
+  await expect(main(page)).toContainText((await history(request, "drop")).payments[0]!.receipt_no);
 });
 
-test("session lost before saving: sign-in page, nothing recorded", async ({ page, request }) => {
-  const before = (await history(request, "drop")).payments.length;
+test("lost before the server: checking saves it once; refused if the money was taken meanwhile", async ({ page, request }) => {
+  await signIn(page, "accountant");
+  await page.goto(collectUrl("drop"));
+  await saveWithoutAnswer(page, "500", false);
+  expect(await paid(request, 50000)).toBe(0);
+  await page.reload();
+  await checkPayment(page).click();
+  await expect(page).toHaveURL(/\/receipts\//);
+  await expect(page.getByText("No new money was recorded now.")).toHaveCount(0);
+  expect(await paid(request, 50000)).toBe(1);
+
+  await page.goto(collectUrl("drop"));
+  await saveWithoutAnswer(page, "700", false);
+  const rest = (await history(request, "drop")).balance_minor;
+  const other = await (await pay(request, users.admin, students.drop.id, rest)).json();
+  await checkPayment(page).click();
+  await expect(main(page).getByRole("alert")).toContainText("Nothing was saved. The amount is more than what is due now.");
+  await expect(pendingPanel(page)).toHaveCount(0);
+  await expect(main(page)).toContainText("Nothing is due for this student.");
+  expect(await paid(request, 70000)).toBe(0);
+  await reverse(request, other.id);
+});
+
+test("never arrived, same cash taken in a second tab: the first forgets the attempt, one payment", async ({ page, context, request }) => {
+  await signIn(page, "accountant");
+  await page.goto(collectUrl("drop"));
+  await saveWithoutAnswer(page, "321", false);
+
+  const second = await context.newPage(); // its own sessionStorage: nothing is pending there
+  await second.goto(collectUrl("drop"));
+  await check(second, "321");
+  await saveAndReceipt(second);
+  const receiptNo = (await history(request, "drop")).payments.find((p) => p.amount_minor === 32100)!.receipt_no;
+  await second.close();
+
+  await page.reload();
+  await expect(main(page).getByRole("link", { name: new RegExp(receiptNo) })).toBeVisible(); // "Paid today"
+  const forget = page.getByRole("button", { name: "Already collected another way, forget it" });
+  page.once("dialog", (d) => d.dismiss());
+  await forget.click();
+  await expect(pendingPanel(page)).toBeVisible();
+  let posts = 0;
+  page.once("dialog", (d) => {
+    page.on("request", (r) => void (r.method() === "POST" && posts++));
+    void d.accept();
+  });
+  await forget.click();
+  await expect(pendingPanel(page)).toHaveCount(0);
+  await expect(amountBox(page)).toHaveValue("");
+  await page.reload();
+  await expect(amountBox(page)).toBeVisible();
+  await expect(pendingPanel(page)).toHaveCount(0);
+  expect(posts).toBe(0);
+  expect(await paid(request, 32100)).toBe(1);
+});
+
+test("an attempt stored without a time is still offered", async ({ page }) => {
+  await signIn(page, "accountant");
+  await page.goto(collectUrl("drop"));
+  await saveWithoutAnswer(page, "111", false);
+  await page.evaluate(() => {
+    for (const key of Object.keys(sessionStorage)) {
+      const value = JSON.parse(sessionStorage.getItem(key)!);
+      delete value.made_at;
+      sessionStorage.setItem(key, JSON.stringify(value));
+    }
+  });
+  await page.reload();
+  await expect(pendingPanel(page)).toContainText("The time of this try was not recorded.");
+  await expect(checkPayment(page)).toBeEnabled();
+});
+
+test("session lost: only the same user can check the attempt, and signing out forgets it", async ({ page, request }) => {
   await signIn(page, "accountant");
   await page.goto(collectUrl("drop"));
   await check(page, "100");
   await page.context().clearCookies();
   await saveButton(page).click();
   await expect(page).toHaveURL(/\/login/);
-  expect((await history(request, "drop")).payments).toHaveLength(before);
+  expect(await paid(request, 10000)).toBe(0);
+
+  await signIn(page, "admin"); // same school, another user
+  await page.goto(collectUrl("drop"));
+  await expect(amountBox(page)).toBeVisible();
+  await expect(pendingPanel(page)).toHaveCount(0);
+
+  await signIn(page, "accountant");
+  await page.goto(collectUrl("drop"));
+  await expect(pendingPanel(page)).toContainText("Rs 100");
+  await expect(checkPayment(page)).toBeEnabled();
+  // Someone else signs in from another tab: this tab's check is not sent in their name.
+  const second = await page.context().newPage();
+  await signIn(second, "admin");
+  await second.close();
+  await checkPayment(page).click();
+  await expect(main(page)).not.toContainText("A payment has no answer yet");
+  expect(await paid(request, 10000)).toBe(0);
+
+  await signIn(page, "accountant");
+  await page.goto(collectUrl("drop"));
+  await expect(pendingPanel(page)).toBeVisible(); // still kept
+  const asked: string[] = [];
+  page.once("dialog", (d) => {
+    asked.push(d.message());
+    void d.dismiss();
+  });
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect.poll(() => asked.length).toBe(1);
+  expect(asked[0]).toContain("Signing out forgets it");
+  await page.reload();
+  await expect(pendingPanel(page)).toBeVisible(); // stayed signed in, nothing dropped
+  page.once("dialog", (d) => void d.accept());
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await signIn(page, "accountant");
+  await page.goto(collectUrl("drop"));
+  await expect(amountBox(page)).toBeVisible();
+  await expect(pendingPanel(page)).toHaveCount(0);
+  expect(await paid(request, 10000)).toBe(0);
+  // Nothing unanswered: no question.
+  page.on("dialog", (d) => {
+    asked.push(d.message());
+    void d.accept();
+  });
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/login/);
+  expect(asked).toHaveLength(1);
+});
+
+test("search says when there are more than 20 matches", async ({ page, request }) => {
+  const rows = (await call(request, users.accountant, "GET", "/fees/students?q=a")) as { more_matches: boolean }[];
+  expect(rows[0]!.more_matches, "city-grammar has more than 20 students with an a").toBe(true);
+  await signIn(page, "accountant");
+  await page.goto("/admin/fees/collect?q=a");
+  await expect(main(page).getByRole("status")).toHaveText("More than 20 matches, type more.");
+  await page.goto(`/admin/fees/collect?q=${encodeURIComponent(students.drop.name)}`);
+  await expect(main(page).getByRole("link", { name: new RegExp(students.drop.name) })).toHaveCount(1);
+  await expect(main(page).getByRole("status")).toHaveCount(0);
 });
 
 test("accountant, principal, teacher and parent: buttons, typed URLs and API", async ({ page, request }) => {

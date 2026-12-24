@@ -1,9 +1,10 @@
+import { SignOutForm } from "@/components/sign-out-form";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PoweredBy } from "@/components/powered-by";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
-import { requireUser } from "@/lib/auth/api";
+import { requireUser, sessionOwner } from "@/lib/auth/api";
 import { logout } from "@/lib/auth/actions";
 import { getT } from "@/lib/i18n";
 import { attendanceHref, settingsItems } from "@/lib/school/permissions";
@@ -25,11 +26,11 @@ export default async function HomePage() {
           <img src={branding.logo_url} alt="" width={32} height={32} className="size-8 shrink-0 rounded-md" />
         ) : null}
         <p className="min-w-0 flex-1 truncate text-base font-semibold">{tenant.name}</p>
-        <form action={logout}>
+        <SignOutForm action={logout} owner={await sessionOwner(me.id)}>
           <Button type="submit" variant="ghost" className="px-3 text-primary-foreground hover:bg-white/15">
             {t("shell.signOut")}
           </Button>
-        </form>
+        </SignOutForm>
       </header>
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 p-4">
         <h1 className="text-lg font-semibold">{t("auth.home.title")}</h1>
