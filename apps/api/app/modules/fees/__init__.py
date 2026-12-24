@@ -1,5 +1,5 @@
 """fees module: fee heads and class fees, monthly challans, counter collection, reversal,
-student fee history and defaulters. Gated by module `fees`; permissions fees.view /
+student fee history, defaulters and reports. Gated by module `fees`; permissions fees.view /
 fees.manage / fees.reverse. A student belongs to the caller's scope by their branch.
 
 The ledger rules are enforced by the database too (migration 0010). It reads the core academic
@@ -12,7 +12,7 @@ from fastapi import APIRouter
 
 from app.core.modules import Module
 from app.core.rbac import Access, guard
-from app.modules.fees import challans, payments, setup
+from app.modules.fees import challans, payments, reports, setup
 
 router = APIRouter(tags=["fees"])
 
@@ -25,5 +25,6 @@ async def module_info(_: Annotated[Access, guard("fees.view")]) -> dict[str, str
 router.include_router(setup.router)
 router.include_router(challans.router)
 router.include_router(payments.router)
+router.include_router(reports.router)
 
 module = Module(key="fees", router=router)

@@ -169,6 +169,7 @@ _CHALLANS = (
     "   AND (CAST(:period AS text) IS NULL OR ch.period = :period)"
     "   AND (CAST(:cls AS uuid) IS NULL OR c.id = :cls)"
     "   AND (CAST(:sec AS uuid) IS NULL OR sec.id = :sec)"
+    "   AND (CAST(:session AS uuid) IS NULL OR ch.session_id = :session)"
     "   AND (CAST(:q AS text) IS NULL OR ch.challan_no ILIKE :q OR st.admission_no ILIKE :q"
     "     OR (st.first_name || ' ' || coalesce(st.last_name, '')) ILIKE :q)"
     " ) x"
@@ -191,7 +192,7 @@ async def challans(
 ) -> ChallanSet:
     """Challans with computed paid/balance/status. `scope` = branches of the student."""
     params: dict[str, Any] = dict.fromkeys(
-        ("id", "student", "period", "cls", "sec", "q", "status", "overdue")
+        ("id", "student", "period", "cls", "sec", "session", "q", "status", "overdue")
     )
     params.update(filters, today=today, scope=scope, lim=limit, off=offset)
     rows = (await conn.execute(text(_CHALLANS), params)).all()
