@@ -8,7 +8,7 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 
 ## Current status
 - **Phase:** 1, M1 (auth, roles, branches + Super Admin v1): in progress
-- **Now:** all 5 M1 slices READY FOR OWNER (2026-12-23). **Demo sprint (3 days, owner 2026-12-23):** core slices of M2/M3/M4 for a demo, see [docs/demo-sprint.md](docs/demo-sprint.md) (PLAN unchanged; deferred items finished later in the same milestones). **Priority: finish the demo sprint first (day 1 → 2 → 3), then the deferred items.** Day 1 `m2-academics-core` READY FOR OWNER on `feature/m2-academics` (stacked on `feature/m1-auth`). Day 2 `m3-attendance-core` READY FOR OWNER (2026-12-24). Next: day 3 `m4-fees-core`
+- **Now:** all 5 M1 slices READY FOR OWNER (2026-12-23). **Demo sprint (3 days, owner 2026-12-23):** core slices of M2/M3/M4 for a demo, see [docs/demo-sprint.md](docs/demo-sprint.md) (PLAN unchanged; deferred items finished later in the same milestones). **Priority: finish the demo sprint first (day 1 → 2 → 3), then the deferred items.** Day 1 `m2-academics-core` READY FOR OWNER on `feature/m2-academics` (stacked on `feature/m1-auth`). Day 2 `m3-attendance-core` READY FOR OWNER (2026-12-24). Day 3 `m4-fees-core` READY FOR OWNER (2026-12-24): **sprint slices complete.** Next: owner tries the demo, then the deferred M2–M4 items, starting with fees Q1/Q2
 - **Owner decisions pending:** (1) may a principal grant/remove the admin role (now yes, R2.3 same level; security L1)? (2) keep login counters (`last_login_at`, `failed_login_count`) out of the `users` audit log? (3) should branch-scoped staff with `users.view` see only their branch's users, and should phones be masked (R8)? (now: whole school, unmasked; `m1-school-ui` security L3)
 - **Branch:** `feature/m2-academics` ← `feature/m1-auth` (stacked on `feature/phase-0b-foundation` ← `feature/phase-0a-prototype`; nothing pushed, push needs owner)
 - **Blocked on owner:** create root `.env` (needs `JWT_SECRET` ≥ 32 chars, `FSS_APP_PASSWORD`, `FSS_OWNER_PASSWORD`, local values only); without it no API tests/QA can run. Also create `.env.example` at repo root (template in `docs/handoffs/0b-api-skeleton.md`; agents may not write `.env*` files)
@@ -35,6 +35,13 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 ---
 
 ## Log (current milestone)
+
+### 2026-12-24: Demo sprint day 3, fees core (`m4-fees-core`)
+- Migrations 0010, 0011 + module `fees`: fee heads, class fees, monthly challans, collection (oldest challan first, no over-payment), receipts, reversal, void, defaulters; insert/reverse-only ledger enforced by DB triggers and grants; new permission `fees.reverse` (admin/principal); fee screens in API mode
+- Pipeline: backend → security PASS (S1, S4 fixed) → frontend → pwa-mobile PASS → qa **READY FOR OWNER** (api 164, web 112, mock e2e 89, API-mode e2e 139 + 3 skipped)
+- **Fix before a real school collects fees:** Q1 the second of two cashiers saving the same balance is not told that nothing was saved; Q2 a part payment repeated after a lost connection + reload is recorded twice (the idempotency key is lost on reload)
+- Open lows: Q3 student search stops at 20 without saying so; Q4 no clock leeway in `core/tokens.py`; security S3 (store branch before any student branch change), S5, S6; frontend B1; defaulters not paged. Deferred: arrears lines (R4.5), nightly integrity check (R4.6)
+- **Owner decision:** full parent phone numbers for the accountant in the defaulters list? (now masked; lead recommends yes)
 
 ### 2026-12-24: Demo sprint day 2, attendance core (`m3-attendance-core`)
 - Migration 0009 `student_attendance`; module `attendance`: teacher marks own class (all present, tap absentees, save, same-day edit), office day view, past-day correction, monthly report; "office" = also `academics.manage` in the branch; school-timezone dates; unmarked is never shown as absent
