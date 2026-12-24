@@ -17,6 +17,8 @@ from app.core.schemas import ApiError
 VIEW = "fees.view"
 MANAGE = "fees.manage"
 REVERSE = "fees.reverse"
+WAIVE = "fees.waive"
+APPROVE = "fees.approve"
 
 MAX_AMOUNT = 10**11  # Rs 1 billion in paisa; also keeps sums exact in JavaScript
 

@@ -472,6 +472,68 @@ async def seed_fees(conn: Any) -> None:
             await collect(conn, body_pay, accountant, datetime.combine(day, time(11), zone))
 
 
+async def seed_discounts(conn: Any) -> None:
+    """One approved sibling discount and one waiting for approval, from this month, so the
+    seeded challans stay as they are. Skipped when the school already has a discount."""
+    if (await conn.execute(text("SELECT count(*) FROM student_fee_adjustments"))).scalar_one():
+        return
+    head = (
+        await conn.execute(text("SELECT id FROM fee_heads WHERE lower(name) = 'tuition fee'"))
+    ).scalar_one_or_none()
+    session = (
+        await conn.execute(text("SELECT ends_on FROM academic_sessions WHERE is_current"))
+    ).first()
+    # students with a brother or sister first
+    students = list(
+        (
+            await conn.execute(
+                text(
+                    "SELECT s.id FROM students s JOIN enrollments e ON e.student_id = s.id"
+                    " AND e.status = 'enrolled' WHERE s.status = 'active'"
+                    " ORDER BY (SELECT count(*) FROM students o WHERE o.family_id = s.family_id)"
+                    " DESC, s.admission_no LIMIT 2"
+                )
+            )
+        ).scalars()
+    )
+    today = await school_today(conn)
+    if head is None or session is None or len(students) < 2 or today > session.ends_on:
+        return
+    actor = (await conn.execute(text("SELECT current_setting('app.user_id', true)"))).scalar_one()
+
+    async def act_as(user: str) -> None:  # the database stamps who asked and who approved
+        await conn.execute(text("SELECT set_config('app.user_id', :u, true)"), {"u": user})
+
+    async def user_id(username: str) -> str:
+        query = text("SELECT id FROM users WHERE lower(username) = :u")
+        return str((await conn.execute(query, {"u": username})).scalar_one())
+
+    accountant, admin = await user_id("accountant"), await user_id("admin")
+    insert = text(
+        "INSERT INTO student_fee_adjustments (student_id, fee_head_id, type, value,"
+        " first_period, last_period, reason, status, requested_by, requested_at)"
+        " VALUES (:s, :h, :t, :v, :first, :last, :reason, 'pending', :by, now()) RETURNING id"
+    )
+    months = {"first": f"{today:%Y-%m}", "last": f"{session.ends_on:%Y-%m}"}
+    await act_as(accountant)
+    ids = []
+    for student, percent, reason in (
+        (students[0], 10, "Sibling discount"),
+        (students[1], 50, "Scholarship requested by the family"),
+    ):
+        row = {"s": student, "h": head, "t": "percent", "v": percent, "reason": reason}
+        ids.append((await conn.execute(insert, {**row, **months, "by": accountant})).scalar_one())
+    await act_as(admin)
+    await conn.execute(
+        text(
+            "UPDATE student_fee_adjustments SET status = 'approved',"
+            " decision_reason = 'Second child in the school' WHERE id = :id"
+        ),
+        {"id": ids[0]},
+    )
+    await act_as(actor)
+
+
 async def main() -> None:
     if os.environ.get("APP_ENV") != "local":
         raise SystemExit("refusing to seed: dev seed (known passwords) needs APP_ENV=local")
@@ -607,6 +669,7 @@ async def main() -> None:
                     await seed_academics(conn, school["branches"][0][0])
                     await seed_attendance(conn)
                     await seed_fees(conn)
+                    await seed_discounts(conn)
             print(f"seeded {school['slug']} ({school['slug']}.localhost)")
     finally:
         await engine.dispose()

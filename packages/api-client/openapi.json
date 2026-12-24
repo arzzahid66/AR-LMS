@@ -413,6 +413,13 @@
             "title": "Previous Balance Minor",
             "type": "integer"
           },
+          "previous_balances": {
+            "items": {
+              "$ref": "#/components/schemas/PreviousBalance"
+            },
+            "title": "Previous Balances",
+            "type": "array"
+          },
           "section_id": {
             "format": "uuid",
             "title": "Section Id",
@@ -443,6 +450,10 @@
           },
           "total_minor": {
             "title": "Total Minor",
+            "type": "integer"
+          },
+          "total_payable_minor": {
+            "title": "Total Payable Minor",
             "type": "integer"
           },
           "void_reason": {
@@ -490,6 +501,8 @@
           "items",
           "payments",
           "previous_balance_minor",
+          "previous_balances",
+          "total_payable_minor",
           "void_reason",
           "voided_at"
         ],
@@ -498,6 +511,18 @@
       },
       "ChallanItem": {
         "properties": {
+          "adjustment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adjustment Id"
+          },
           "amount_minor": {
             "title": "Amount Minor",
             "type": "integer"
@@ -1145,6 +1170,387 @@
         "title": "Defaulters",
         "type": "object"
       },
+      "Discount": {
+        "properties": {
+          "admission_no": {
+            "title": "Admission No",
+            "type": "string"
+          },
+          "can_decide": {
+            "title": "Can Decide",
+            "type": "boolean"
+          },
+          "can_end": {
+            "title": "Can End",
+            "type": "boolean"
+          },
+          "class_fee_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class Fee Minor"
+          },
+          "class_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class Name"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By Name"
+          },
+          "decision_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Reason"
+          },
+          "end_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Reason"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "ended_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended By Name"
+          },
+          "fee_head_id": {
+            "format": "uuid",
+            "title": "Fee Head Id",
+            "type": "string"
+          },
+          "fee_head_name": {
+            "title": "Fee Head Name",
+            "type": "string"
+          },
+          "first_period": {
+            "title": "First Period",
+            "type": "string"
+          },
+          "held": {
+            "title": "Held",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_own": {
+            "title": "Is Own",
+            "type": "boolean"
+          },
+          "last_period": {
+            "title": "Last Period",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by_name": {
+            "title": "Requested By Name",
+            "type": "string"
+          },
+          "section_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section Name"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "ended"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "student_id": {
+            "format": "uuid",
+            "title": "Student Id",
+            "type": "string"
+          },
+          "student_name": {
+            "title": "Student Name",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "percent",
+              "fixed",
+              "waiver"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "id",
+          "student_id",
+          "admission_no",
+          "student_name",
+          "class_name",
+          "section_name",
+          "fee_head_id",
+          "fee_head_name",
+          "type",
+          "value",
+          "first_period",
+          "last_period",
+          "reason",
+          "status",
+          "requested_by_name",
+          "requested_at",
+          "decided_by_name",
+          "decided_at",
+          "decision_reason",
+          "ended_by_name",
+          "ended_at",
+          "end_reason",
+          "class_fee_minor",
+          "held",
+          "is_own",
+          "can_decide",
+          "can_end"
+        ],
+        "title": "Discount",
+        "type": "object"
+      },
+      "DiscountCreate": {
+        "properties": {
+          "fee_head_id": {
+            "format": "uuid",
+            "title": "Fee Head Id",
+            "type": "string"
+          },
+          "first_period": {
+            "pattern": "^[1-9]\\d{3}-(0[1-9]|1[0-2])$",
+            "title": "First Period",
+            "type": "string"
+          },
+          "last_period": {
+            "pattern": "^[1-9]\\d{3}-(0[1-9]|1[0-2])$",
+            "title": "Last Period",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "student_id": {
+            "format": "uuid",
+            "title": "Student Id",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "percent",
+              "fixed",
+              "waiver"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100000000000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "student_id",
+          "fee_head_id",
+          "type",
+          "first_period",
+          "last_period",
+          "reason"
+        ],
+        "title": "DiscountCreate",
+        "type": "object"
+      },
+      "DiscountPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Discount"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "pending_count": {
+            "title": "Pending Count",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "pending_count"
+        ],
+        "title": "DiscountPage",
+        "type": "object"
+      },
+      "DiscountReason": {
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "DiscountReason",
+        "type": "object"
+      },
+      "DiscountSettings": {
+        "properties": {
+          "can_edit": {
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "limit_pct": {
+            "title": "Limit Pct",
+            "type": "integer"
+          },
+          "own_auto_approval": {
+            "title": "Own Auto Approval",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "limit_pct",
+          "can_edit",
+          "own_auto_approval"
+        ],
+        "title": "DiscountSettings",
+        "type": "object"
+      },
+      "DiscountSettingsSave": {
+        "properties": {
+          "limit_pct": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Limit Pct",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "limit_pct"
+        ],
+        "title": "DiscountSettingsSave",
+        "type": "object"
+      },
       "EnrollBody": {
         "properties": {
           "roll_no": {
@@ -1607,6 +2013,10 @@
             "title": "Created",
             "type": "integer"
           },
+          "held_count": {
+            "title": "Held Count",
+            "type": "integer"
+          },
           "skipped_existing": {
             "title": "Skipped Existing",
             "type": "integer"
@@ -1619,6 +2029,7 @@
         "required": [
           "created",
           "skipped_existing",
+          "held_count",
           "total_minor",
           "challan_ids"
         ],
@@ -2257,6 +2668,22 @@
             "title": "Admission No",
             "type": "string"
           },
+          "discounts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ChallanItem"
+            },
+            "title": "Discounts",
+            "type": "array"
+          },
+          "held_heads": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Held Heads",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -2273,7 +2700,8 @@
           "state": {
             "enum": [
               "new",
-              "exists"
+              "exists",
+              "held"
             ],
             "title": "State",
             "type": "string"
@@ -2282,6 +2710,11 @@
             "format": "uuid",
             "title": "Student Id",
             "type": "string"
+          },
+          "total_minor": {
+            "default": 0,
+            "title": "Total Minor",
+            "type": "integer"
           }
         },
         "required": [
@@ -2303,6 +2736,10 @@
           },
           "existing_count": {
             "title": "Existing Count",
+            "type": "integer"
+          },
+          "held_count": {
+            "title": "Held Count",
             "type": "integer"
           },
           "items": {
@@ -2339,9 +2776,39 @@
           "students",
           "new_count",
           "existing_count",
+          "held_count",
           "total_minor"
         ],
         "title": "Preview",
+        "type": "object"
+      },
+      "PreviousBalance": {
+        "properties": {
+          "balance_minor": {
+            "title": "Balance Minor",
+            "type": "integer"
+          },
+          "challan_id": {
+            "format": "uuid",
+            "title": "Challan Id",
+            "type": "string"
+          },
+          "challan_no": {
+            "title": "Challan No",
+            "type": "string"
+          },
+          "period": {
+            "title": "Period",
+            "type": "string"
+          }
+        },
+        "required": [
+          "challan_id",
+          "challan_no",
+          "period",
+          "balance_minor"
+        ],
+        "title": "PreviousBalance",
         "type": "object"
       },
       "PublicTenant": {
@@ -4089,6 +4556,18 @@
             "title": "Challans",
             "type": "array"
           },
+          "class_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class Id"
+          },
           "class_name": {
             "anyOf": [
               {
@@ -4170,6 +4649,7 @@
           "class_name",
           "section_name",
           "balance_minor",
+          "class_id",
           "guardian_name",
           "guardian_phone",
           "overdue_minor",
@@ -7202,6 +7682,649 @@
           }
         },
         "summary": "List Defaulters",
+        "tags": [
+          "fees",
+          "fees"
+        ]
+      }
+    },
+    "/api/v1/fees/discount-settings": {
+      "get": {
+        "operationId": "getDiscountSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscountSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied or module off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found (also outside your branches)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict with the ledger or existing data"
+          }
+        },
+        "summary": "Get Discount Settings",
+        "tags": [
+          "fees",
+          "fees"
+        ]
+      },
+      "put": {
+        "operationId": "saveDiscountSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscountSettingsSave"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscountSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied or module off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found (also outside your branches)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict with the ledger or existing data"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Discount Settings",
+        "tags": [
+          "fees",
+          "fees"
+        ]
+      }
+    },
+    "/api/v1/fees/discounts": {
+      "get": {
+        "operationId": "listDiscounts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "approved",
+                    "rejected",
+                    "ended"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "student_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Student Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscountPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied or module off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found (also outside your branches)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict with the ledger or existing data"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Discounts",
+        "tags": [
+          "fees",
+          "fees"
+        ]
+      },
+      "post": {
+        "description": "`approved` if within the school's limit, else `pending`. 409 if the months overlap\nanother pending or approved discount of the same student and head.",
+        "operationId": "createDiscount",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscountCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied or module off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found (also outside your branches)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict with the ledger or existing data"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Discount",
+        "tags": [
+          "fees",
+          "fees"
+        ]
+      }
+    },
+    "/api/v1/fees/discounts/{discount_id}/approve": {
+      "post": {
+        "operationId": "approveDiscount",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "discount_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Discount Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscountReason"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied or module off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found (also outside your branches)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict with the ledger or existing data"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Discount",
+        "tags": [
+          "fees",
+          "fees"
+        ]
+      }
+    },
+    "/api/v1/fees/discounts/{discount_id}/end": {
+      "post": {
+        "description": "Stops it for challans issued from now on (also withdraws a pending request).",
+        "operationId": "endDiscount",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "discount_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Discount Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscountReason"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied or module off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found (also outside your branches)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict with the ledger or existing data"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End Discount",
+        "tags": [
+          "fees",
+          "fees"
+        ]
+      }
+    },
+    "/api/v1/fees/discounts/{discount_id}/reject": {
+      "post": {
+        "operationId": "rejectDiscount",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "discount_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Discount Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscountReason"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Discount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied or module off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found (also outside your branches)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict with the ledger or existing data"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Discount",
         "tags": [
           "fees",
           "fees"

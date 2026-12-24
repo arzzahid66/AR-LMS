@@ -103,6 +103,7 @@ class FeeStudentMatch(FeeStudent):
 
 
 class StudentFees(FeeStudent):
+    class_id: UUID | None
     guardian_name: str | None
     guardian_phone: str | None  # masked or hidden unless the caller may see it
     overdue_minor: int
@@ -324,7 +325,7 @@ async def _payments(
 _STUDENTS = (
     "SELECT st.id AS student_id, st.admission_no, st.branch_id, st.status,"
     " trim(st.first_name || ' ' || coalesce(st.last_name, '')) AS name,"
-    " c.name AS class_name, sec.name AS section_name,"
+    " c.id AS class_id, c.name AS class_name, sec.name AS section_name,"
     " g.name AS guardian_name, g.phone AS guardian_phone,"
     " coalesce((SELECT sum(ch.total_minor) FROM fee_challans ch"
     "     WHERE ch.student_id = st.id AND ch.voided_at IS NULL), 0)"
@@ -459,6 +460,7 @@ async def get_student_fees(
         admission_no=student.admission_no,
         name=student.name,
         status=student.status,
+        class_id=student.class_id,
         class_name=student.class_name,
         section_name=student.section_name,
         balance_minor=int(student.balance_minor),

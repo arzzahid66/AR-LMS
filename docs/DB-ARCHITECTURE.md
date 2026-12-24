@@ -179,14 +179,18 @@ All tables below also have `tenant_id` (PK prefix) + audit columns.
 |---|---|---|
 | `fee_heads` | id, name, kind (primary/additional), frequency (monthly/quarterly/annual/one_time), is_active | |
 | `fee_structures` | session_id, class_id, fee_head_id, amount_minor | amount per class |
-| `student_fee_adjustments` | student_id, fee_head_id, type (discount_pct/discount_amt/waiver), value, valid_from/to | sibling/staff discounts, scholarships |
+| `fee_settings` | discount_limit_pct (0-100) | one row per school; no row = 0, so every discount needs approval |
+| `student_fee_adjustments` | student_id, fee_head_id, type (percent/fixed/waiver), value, first_period, last_period, reason, status (pending/approved/rejected/ended), requested/decided/ended by+at+reason | terms never edited: end and add a new row; no overlap per student+head+month; maker ≠ checker |
 | `fee_challans` | id, challan_no, family_id NULL, period (yyyy-mm), issue_date, due_date, total_minor, paid_minor, status (draft/issued/partial/paid/overdue/void) | one challan can cover a whole family |
-| `fee_challan_items` | challan_id, student_id, fee_head_id, description, amount_minor | lines per student per head |
+| `fee_challan_items` | challan_id, student_id, fee_head_id, description, amount_minor, adjustment_id NULL | lines per student per head; a discount is a separate negative line |
+| `fee_challan_previous` | challan_id, source_challan_id, balance_minor | "previous balance" snapshot at issue; not part of total_minor |
 | `payments` | id, receipt_no, payer_guardian_id, method (cash/bank/jazzcash/easypaisa/card), amount_minor, received_at, received_by, reference, proof_key, status (pending_verification/confirmed/reversed) | |
 | `payment_allocations` | payment_id, challan_id, amount_minor | supports partial + multi-challan payments |
 | `late_fee_rules` | after_days, amount_minor or pct | |
 
 **Rule:** challan `paid_minor` / `status` are derived from allocations (trigger or service). A correction = a reversing payment, never an UPDATE of history.
+
+**Built so far (migrations 0010, 0013):** `paid_minor` and `status` are computed, not stored. `total_minor` may be 0 (fully discounted), never below. Percent discounts round down to a whole paisa. A fixed discount approved automatically is re-checked at issue; if it is now above the limit, that student's challan is not issued until the discount is ended and approved again. `family_id`, payer, proof and `late_fee_rules` are not built.
 
 ### 6.6 Communication & audit
 | Table | Columns |

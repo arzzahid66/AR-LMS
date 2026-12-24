@@ -2,6 +2,8 @@
 
 A challan is never edited. Its items copy the head names and amounts at issue; it can only be
 voided while unpaid. Generating again adds just the students who have none for that month.
+Approved discounts become negative lines; earlier unpaid months are printed as "previous
+balance" lines, which are not part of the total.
 """
 
 from dataclasses import dataclass
@@ -12,6 +14,7 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from app.core.rbac import Access, guard, not_found
 from app.core.tenancy import CurrentTenantDB
@@ -33,6 +36,7 @@ from app.modules.fees.common import (
     school_today,
     scope_ids,
 )
+from app.modules.fees.discounts import FEES_CHANGED, amount_off, applicable
 
 router = APIRouter(prefix="/challans", tags=["fees"], responses=ERRORS)
 
@@ -49,7 +53,8 @@ class GenerateRequest(BaseModel):
 class ChallanItem(BaseModel):
     fee_head_id: UUID
     description: str
-    amount_minor: int
+    amount_minor: int  # negative on a discount line
+    adjustment_id: UUID | None = None  # the discount, on a discount line
 
 
 class PlannedStudent(BaseModel):
@@ -58,7 +63,12 @@ class PlannedStudent(BaseModel):
     name: str
     section_id: UUID
     section_name: str
-    state: Literal["new", "exists"]  # exists = already has a challan for the month
+    # exists = already has a challan for the month; held = none is issued, because a fixed
+    # discount is now above the limit and needs approval (end it and ask again)
+    state: Literal["new", "exists", "held"]
+    discounts: list[ChallanItem] = []  # negative lines, only when new
+    total_minor: int = 0  # this student's new challan; 0 unless new
+    held_heads: list[str] = []
 
 
 class Preview(BaseModel):
@@ -68,12 +78,14 @@ class Preview(BaseModel):
     students: list[PlannedStudent]
     new_count: int
     existing_count: int
+    held_count: int
     total_minor: int  # sum over the new challans
 
 
 class Generated(BaseModel):
     created: int
     skipped_existing: int
+    held_count: int  # not issued, see PlannedStudent.state
     total_minor: int
     challan_ids: list[UUID]
 
@@ -96,10 +108,20 @@ class PaymentLine(BaseModel):
     reverses_payment_id: UUID | None
 
 
+class PreviousBalance(BaseModel):
+    challan_id: UUID  # the earlier challan
+    challan_no: str
+    period: str
+    balance_minor: int  # what it still owed when this challan was issued
+
+
 class ChallanDetail(ChallanRow):
     items: list[ChallanItem]
     payments: list[PaymentLine]
     previous_balance_minor: int  # unpaid amounts of earlier months (not part of total_minor)
+    # printed snapshot taken at issue; total_payable_minor = total_minor + these
+    previous_balances: list[PreviousBalance]
+    total_payable_minor: int
     void_reason: str | None
     voided_at: datetime | None
 
@@ -119,7 +141,7 @@ class Plan:
         return sum(i.amount_minor for i in self.items)
 
 
-async def plan(conn: Conn, body: GenerateRequest) -> Plan:
+async def plan(conn: Conn, body: GenerateRequest, *, lock: bool = False) -> Plan:
     """What generating would do now. The caller has already checked access to the class."""
     session = await current_session(conn)
     if not f"{session.starts_on:%Y-%m}" <= body.period <= f"{session.ends_on:%Y-%m}":
@@ -164,7 +186,63 @@ async def plan(conn: Conn, body: GenerateRequest) -> Plan:
         ),
         {"s": session.id, "c": body.class_id, "sec": body.section_id, "p": body.period},
     )
-    return Plan(session.id, items, [PlannedStudent(**r._asdict()) for r in rows])
+    students = [PlannedStudent(**r._asdict()) for r in rows]
+    await _discount(conn, body.period, items, students, lock=lock)
+    return Plan(session.id, items, students)
+
+
+async def _discount(
+    conn: Conn,
+    period: str,
+    items: list[ChallanItem],
+    students: list[PlannedStudent],
+    *,
+    lock: bool,
+) -> None:
+    """Put each new student's discount lines and total on the plan."""
+    new = {s.student_id: s for s in students if s.state == "new"}
+    charges = {i.fee_head_id: i for i in items}
+    for d in await applicable(conn, list(new), list(charges), period, lock=lock):
+        student, charge = new[d.student_id], charges[d.fee_head_id]
+        if d.held:
+            student.state = "held"
+            student.held_heads.append(charge.description)
+        elif off := amount_off(d.type, d.value, charge.amount_minor):
+            line = ChallanItem(
+                fee_head_id=d.fee_head_id,
+                description=charge.description,
+                amount_minor=-off,
+                adjustment_id=d.id,
+            )
+            student.discounts.append(line)
+    gross = sum(i.amount_minor for i in items)
+    for student in new.values():
+        if student.state == "held":
+            student.discounts = []
+        else:
+            student.total_minor = gross + sum(d.amount_minor for d in student.discounts)
+
+
+_INSERT_LINES = (
+    "INSERT INTO fee_challan_items (challan_id, fee_head_id, description, amount_minor,"
+    " adjustment_id) SELECT :ch, r.head, r.name, r.amount, r.adj FROM unnest("
+    " CAST(:heads AS uuid[]), CAST(:names AS text[]), CAST(:amounts AS bigint[]),"
+    " CAST(:adjs AS uuid[])) AS r(head, name, amount, adj)"
+)
+
+
+async def _insert_lines(conn: Conn, challan_id: UUID, lines: list[ChallanItem]) -> None:
+    if lines:
+        await conn.execute(
+            text(_INSERT_LINES),
+            {
+                "ch": challan_id,
+                "heads": [i.fee_head_id for i in lines],
+                "names": [i.description for i in lines],
+                "amounts": [i.amount_minor for i in lines],
+                "adjs": [i.adjustment_id for i in lines],
+            },
+        )
 
 
 async def generate(conn: Conn, body: GenerateRequest, issue_date: date) -> Generated:
@@ -174,9 +252,17 @@ async def generate(conn: Conn, body: GenerateRequest, issue_date: date) -> Gener
     await conn.execute(
         text("SELECT 1 FROM classes WHERE id = :c FOR NO KEY UPDATE"), {"c": body.class_id}
     )
-    planned = await plan(conn, body)  # read after the lock: sees an earlier run's challans
+    # read after the lock: sees an earlier run's challans
+    planned = await plan(conn, body, lock=True)
     new = [s for s in planned.students if s.state == "new"]
+    # payments and voids wait, so the previous balances stay true until commit (same lock
+    # order as collection)
+    await conn.execute(
+        text("SELECT 1 FROM fee_challans WHERE student_id = ANY(:ids) ORDER BY id FOR UPDATE"),
+        {"ids": [s.student_id for s in new]},
+    )
     ids: list[UUID] = []
+    total = 0
     for student in new:
         challan_id: UUID | None = (
             await conn.execute(
@@ -194,31 +280,33 @@ async def generate(conn: Conn, body: GenerateRequest, issue_date: date) -> Gener
                     "p": body.period,
                     "issue": issue_date,
                     "due": body.due_date,
-                    "total": planned.challan_total,
+                    "total": student.total_minor,
                 },
             )
         ).scalar_one_or_none()
         if challan_id is None:  # made meanwhile by another class's run (student moved)
             continue
+        await _insert_lines(conn, challan_id, planned.items)
+        await _insert_lines(conn, challan_id, student.discounts)  # after their charges
         await conn.execute(
             text(
-                "INSERT INTO fee_challan_items (challan_id, fee_head_id, description,"
-                " amount_minor) SELECT :ch, r.head, r.name, r.amount FROM unnest("
-                " CAST(:heads AS uuid[]), CAST(:names AS text[]), CAST(:amounts AS bigint[]))"
-                " AS r(head, name, amount)"
+                "INSERT INTO fee_challan_previous (challan_id, source_challan_id, balance_minor)"
+                " SELECT :ch, c.id, c.total_minor - p.paid FROM fee_challans c"
+                " CROSS JOIN LATERAL (SELECT coalesce(sum(a.amount_minor), 0)::bigint AS paid"
+                "   FROM payment_allocations a WHERE a.challan_id = c.id) p"
+                " WHERE c.student_id = :st AND c.voided_at IS NULL AND c.period < :p"
+                "   AND c.total_minor > p.paid"
             ),
-            {
-                "ch": challan_id,
-                "heads": [i.fee_head_id for i in planned.items],
-                "names": [i.description for i in planned.items],
-                "amounts": [i.amount_minor for i in planned.items],
-            },
+            {"ch": challan_id, "st": student.student_id, "p": body.period},
         )
         ids.append(challan_id)
+        total += student.total_minor
+    held = sum(s.state == "held" for s in planned.students)
     return Generated(
         created=len(ids),
-        skipped_existing=len(planned.students) - len(ids),
-        total_minor=len(ids) * planned.challan_total,
+        skipped_existing=len(planned.students) - len(ids) - held,
+        held_count=held,
+        total_minor=total,
         challan_ids=ids,
     )
 
@@ -250,14 +338,16 @@ async def preview_challans(
         raise HTTPException(status_code=422, detail="due date is before the issue date")
     planned = await plan(db.session, body)
     new = sum(s.state == "new" for s in planned.students)
+    held = sum(s.state == "held" for s in planned.students)
     return Preview(
         period=body.period,
         items=planned.items,
         challan_total_minor=planned.challan_total,
         students=planned.students,
         new_count=new,
-        existing_count=len(planned.students) - new,
-        total_minor=new * planned.challan_total,
+        existing_count=len(planned.students) - new - held,
+        held_count=held,
+        total_minor=sum(s.total_minor for s in planned.students),
     )
 
 
@@ -267,7 +357,12 @@ async def generate_challans(
 ) -> Generated:
     """Safe to repeat: students who already have a challan for the month are skipped."""
     await _check_class(db, access, body)
-    return await generate(db.session, body, await school_today(db.session))
+    try:
+        return await generate(db.session, body, await school_today(db.session))
+    except IntegrityError as exc:
+        if "fee_discount:" not in str(exc.orig):
+            raise
+        raise conflict(FEES_CHANGED) from exc  # the whole run is rolled back
 
 
 @router.get("", operation_id="listChallans")
@@ -308,8 +403,9 @@ async def _detail(db: CurrentTenantDB, access: Access, key: str, challan_id: UUI
     row = found.items[0]
     items = await db.session.execute(
         text(
-            "SELECT fee_head_id, description, amount_minor FROM fee_challan_items"
-            " WHERE challan_id = :id ORDER BY lower(description), id"
+            "SELECT fee_head_id, description, amount_minor, adjustment_id"
+            " FROM fee_challan_items WHERE challan_id = :id"
+            " ORDER BY lower(description), amount_minor DESC, id"
         ),
         {"id": challan_id},
     )
@@ -329,6 +425,18 @@ async def _detail(db: CurrentTenantDB, access: Access, key: str, challan_id: UUI
         )
     ).one()
     all_of_student = await challans(db.session, today, scope, student=row.student_id)
+    previous = [
+        PreviousBalance(**r._asdict())
+        for r in await db.session.execute(
+            text(
+                "SELECT c.id AS challan_id, c.challan_no, c.period, v.balance_minor"
+                " FROM fee_challan_previous v"
+                " JOIN fee_challans c ON c.id = v.source_challan_id"
+                " WHERE v.challan_id = :id ORDER BY c.period, c.id"
+            ),
+            {"id": challan_id},
+        )
+    ]
     return ChallanDetail(
         **row.model_dump(),
         items=[ChallanItem(**r._asdict()) for r in items],
@@ -336,6 +444,8 @@ async def _detail(db: CurrentTenantDB, access: Access, key: str, challan_id: UUI
         previous_balance_minor=sum(
             c.balance_minor for c in all_of_student.items if c.period < row.period
         ),
+        previous_balances=previous,
+        total_payable_minor=row.total_minor + sum(p.balance_minor for p in previous),
         void_reason=void.void_reason,
         voided_at=void.voided_at,
     )

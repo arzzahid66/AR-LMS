@@ -523,4 +523,5 @@ async def test_functions_not_executable_by_public(app_engine: AsyncEngine) -> No
         "uuidv7",
         "resolve_tenant",
         "enabled_feature_flags",
+        "fee_discount_within_limit",  # invoker rights: RLS keeps it in the school
     }

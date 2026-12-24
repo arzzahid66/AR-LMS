@@ -15,7 +15,8 @@ AREA_MODULE = {"academics": "students", "staff": "students"}
 ACTIONS = ("view", "manage")
 # Beyond view/manage: fees.reverse undoes money (reverse a payment, void a challan), so it is
 # separate from fees.manage, which takes it. Not in the accountant's defaults.
-EXTRA_PERMISSIONS = ("fees.reverse",)
+# fees.waive asks for a discount; fees.approve decides one above the limit and sets the limit.
+EXTRA_PERMISSIONS = ("fees.reverse", "fees.waive", "fees.approve")
 
 PERMISSIONS: tuple[str, ...] = (
     *(
@@ -37,7 +38,10 @@ ADMIN_KEY = "admin"  # always holds every permission, never editable (R2.2)
 SYSTEM_ROLES: dict[str, tuple[str, tuple[str, ...]]] = {
     "admin": ("Administrator", PERMISSIONS),
     "principal": ("Principal", PERMISSIONS),
-    "accountant": ("Accountant", ("fees.view", "fees.manage", "students.view", "academics.view")),
+    "accountant": (
+        "Accountant",
+        ("fees.view", "fees.manage", "fees.waive", "students.view", "academics.view"),
+    ),
     "teacher": (
         "Teacher",
         ("attendance.view", "attendance.manage", "students.view", "academics.view"),

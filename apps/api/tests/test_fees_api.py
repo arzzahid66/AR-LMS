@@ -212,7 +212,12 @@ async def test_setup_preview_and_generate(
     )
     detail = (await client.get(f"{F}/challans/{page['items'][0]['id']}", headers=f.h)).json()
     assert detail["items"] == [
-        {"fee_head_id": f.tuition, "description": "Tuition", "amount_minor": TUITION}
+        {
+            "fee_head_id": f.tuition,
+            "description": "Tuition",
+            "amount_minor": TUITION,
+            "adjustment_id": None,
+        }
     ]
     assert detail["previous_balance_minor"] == TUITION + EXAM
     assert detail["challan_no"].startswith("CH-") and detail["status"] == "unpaid"

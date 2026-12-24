@@ -146,8 +146,11 @@ async def _drop_school(owner: AsyncEngine, school: School) -> None:
         for table in (
             "payment_allocations",
             "payments",
+            "fee_challan_previous",
             "fee_challan_items",
             "fee_challans",
+            "student_fee_adjustments",
+            "fee_settings",
             "fee_structures",
             "fee_heads",
             "student_attendance",
