@@ -8,9 +8,9 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 
 ## Current status
 - **Phase:** 1. M1 slices done; demo-sprint cores of M2/M3/M4 done; deferred M4 fee items in progress
-- **Now:** demo sprint + `m4-demo-fixes` READY FOR OWNER (see [docs/demo-sprint.md](docs/demo-sprint.md)). M4 deferred slices `m4-fees-discounts`, `m4-fees-reports`, `m4-fees-pdf` all READY FOR OWNER (2026-12-24). **Next:** nightly fee integrity check (R4.6), then the deferred M2/M3 items, then M5
+- **Now:** demo sprint + `m4-demo-fixes` READY FOR OWNER (see [docs/demo-sprint.md](docs/demo-sprint.md)). M4 deferred slices `m4-fees-discounts`, `m4-fees-reports`, `m4-fees-pdf` and `m4-fees-integrity` (nightly check, R4.6) all READY FOR OWNER. **Next:** the deferred M2/M3 items, then M5
 - **Owner decisions pending:** (1) may a principal grant/remove the admin role (now yes, R2.3 same level; security L1)? (2) keep login counters (`last_login_at`, `failed_login_count`) out of the `users` audit log? (3) should branch-scoped staff with `users.view` see only their branch's users, and should phones be masked (R8)? (now: whole school, unmasked; `m1-school-ui` security L3)
-- **Branch:** `feature/m4-fees` (holds all three M4 slices) ← `feature/m2-academics` ← `feature/m1-auth` ← `feature/phase-0b-foundation` ← `feature/phase-0a-prototype`; nothing pushed, push needs owner
+- **Branch:** `feature/m4-fees` (holds all four M4 slices) ← `feature/m2-academics` ← `feature/m1-auth` ← `feature/phase-0b-foundation` ← `feature/phase-0a-prototype`; nothing pushed, push needs owner
 - **Blocked on owner:** `git push` + PRs; check that the untracked `.env.example` holds no real secrets before it is committed (agents may not read it)
 
 ## Phase checklist
@@ -28,7 +28,7 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 ## Open items carried forward
 **Before any non-local deploy:** platform: encrypt TOTP secrets at rest (M1), locked-email 429 leak / lock DoS (L2), set `PLATFORM_HOST` (no trailing dot), keep the platform service behind VPN/IP allow-list, CORS explicit origins (see `docs/handoffs/m1-platform-api.md`); add `FSS_PLATFORM_PASSWORD`, `PLATFORM_DATABASE_URL`, `PLATFORM_JWT_SECRET` to `.env.example` (owner); `m1-auth` security M3 per-IP rate limits on login/forgot/reset + invalidate older reset links; L1–L5 and the two re-check lows (dummy hash at startup, login `lock_timeout`), see `docs/handoffs/m1-auth.md`; C2 school from visited host only + trusted host forwarding (see `docs/handoffs/0b-api-client.md`); C4 close `/docs`, `/redoc`, `/openapi.json` outside local; S1/S2 pin CI actions by SHA + `persist-credentials: false`; S4 narrower Makefile export; SecretStr DB URL; Redis password.
 
-**M4/attendance open items:** per-user limit on CSV downloads (before go-live); deploy: run migration 0012 with the API outside school hours, set `LOGO_BASE_URL` for production, Pango in the image, size the server for class PDFs; DB-level guard on attendance `section_id`; stale role page can restore a removed right (`iam.py`); effect of a branch transfer on reports + store branch on challans/payments; generate does not re-check previewed amounts; defaulters not paged; one class print per school at a time; a closed browser does not stop a PDF render; Urdu names small/light on PDFs; browser Back drops unsaved attendance taps; module `students` off sends office users to `/teacher`; no school theme/branding settings screen yet.
+**M4/attendance open items:** per-user limit on CSV downloads (before go-live); deploy: run migration 0012 with the API outside school hours, set `LOGO_BASE_URL` for production, Pango in the image, size the server for class PDFs; DB-level guard on attendance `section_id`; stale role page can restore a removed right (`iam.py`); effect of a branch transfer on reports + store branch on challans/payments; generate does not re-check previewed amounts; defaulters not paged; one class print per school at a time; a closed browser does not stop a PDF render; Urdu names small/light on PDFs; browser Back drops unsaved attendance taps; module `students` off sends office users to `/teacher`; no school theme/branding settings screen yet. **Fee check:** separate `fss_worker` DB role and a private, password-protected Redis before the first live school (security S7, S3); keep the PgBouncer pool well above the number of parallel checks (R1); no way to mark a counter gap as explained (R2); Arq is in maintenance-only mode, review before adding more jobs; late-approved discount wording; `auth unavailable` seen once under heavy load, not reproduced; no alert outside the app.
 
 **Owner questions (M4 fees, 2026-12-24):** hide discount reasons from users without `fees.waive`/`fees.approve` (now any `fees.view` user of the branch sees them; lead recommends hiding); a reversal counts under the person who entered it (lead recommends keeping); family slip includes siblings who left with dues, marked "left" (lead choice); only principal/admin approve discounts, never their own request.
 
@@ -40,12 +40,18 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 
 ## Log (current milestone)
 
+### 2026-12-25: M4 nightly fee integrity check (`m4-fees-integrity`)
+- New `worker` process (Arq, 02:00 Asia/Karachi) and `make fee-check`: re-adds every challan, payment, reversal and discount per school, stores the result, never repairs; migrations 0015, 0016. School: banner, "Last checked" line, findings page. Super Admin: status per school, counts only
+- Pipeline: security PASS with 4 medium findings, fixed, re-check PASS; mobile PASS; qa **READY FOR OWNER** (api 234 passed + 2 skipped; vitest 163; mock e2e 89; API e2e 200 passed + 3 skipped). A scheduled run was seen on a throwaway worker
+- Also: fee setup page builds a class's form only when opened (was unusable with 140 classes); a skipped challan number is handed back
+- Limit: proves the ledger adds up, not that nobody altered it (`audit_log` is the evidence). Not tested: real phones, a run killed half-way
+
 ### 2026-12-24: M4 deferred slices, discounts + reports + PDF (`m4-fees-discounts`, `m4-fees-reports`, `m4-fees-pdf`)
 - **Discounts + previous balance:** requests with maker ≠ checker, school approval limit (default 0), discount as a negative challan line, printed arrears lines; migrations 0013, 0014
 - **Reports:** daily collection, month summary, defaulters, fee list, CSV downloads. **PDF:** three-copy challan, class print, family slip, receipt, school logo (WeasyPrint, killable workers, per-school limits)
 - Pipeline: security BLOCK on reports (unbounded session length) → fixed, all three PASS; mobile PASS; QA SEND BACK on discounts (B1 lost reason after a dropped connection) → fixed → qa **READY FOR OWNER** for all three (API e2e 195 passed + 3 skipped; api 202 passed + 2 skipped on the host, PDF + report timing tests 15 passed in the image; mock e2e 89; vitest 145)
 - Timing: class of 60 PDF 6-8 s on a quiet PC, 32-59 s under load; reports for 1,500 students under 1 s. Not tested: real printer/phone, installed PWA, Safari/Firefox, CSV in Excel, class near the 100-challan limit
-- Not built: nightly integrity check (R4.6), write-off of part-paid challans, sibling discount automation, late fees
+- Not built: write-off of part-paid challans, sibling discount automation, late fees
 
 ### 2026-12-24: Demo sprint fixes (`m4-demo-fixes`)
 - Fees: a refused cashier sees "Nothing was saved" with the other receipt; an unanswered payment survives a reload and can be checked, saved or forgotten; "Paid today" on the collect page; 20+ matches hint. Migration 0012: attendance keeps the section it was marked in. 10 s clock leeway for tokens

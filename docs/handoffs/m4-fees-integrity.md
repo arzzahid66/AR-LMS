@@ -4,7 +4,7 @@
 - **Branch:** feature/m4-fees
 - **Feature flag:** module `fees` (schools without it are skipped)
 - **Goal (one line):** every night the system re-adds every challan and payment, and tells the school and us if anything does not match.
-- **Status:** backend ☑ · security ☑ · frontend ☐ · pwa-mobile ☑ · qa ☐ · owner ☐
+- **Status:** backend ☑ · security ☑ · frontend ☑ · pwa-mobile ☑ · qa ☑ · owner ☐
 
 ## Scope (lead, 2026-12-24)
 1. **The check**, per school, in the school's own tenant context as `fss_app` (never owner, never `fss_platform`):
@@ -185,3 +185,25 @@
 - Cause (measured, API under 0.15 s): city-grammar (140 classes, 111 heads) rendered a form in every closed class: 11.9 MB HTML, 16,349 fields. Fix: `components/fee-desk/class-fees.tsx` builds a class's fees on first open and keeps them (typed input survives closing).
 - city-grammar before -> after: HTML 11.94 -> 0.62 MB; hydrated 2.2 -> 1.2 s; on a 4x slower CPU "Fee head name" was not reachable in 200 s -> 1.1 s. al-noor: 0.8 -> 0.7 s hydrated.
 - vitest 163 passed, eslint and tsc clean; API e2e `15`, `16`, `17`, `20`, `21`: 61 passed, 0 failed (includes the "no connection" test). Head edit forms left as they are.
+
+## QA
+**Verdict: READY FOR OWNER** (2026-12-25, HEAD ee10a65). No blocking bugs.
+- Static: ruff, format, mypy (96 files), eslint, tsc, API client check pass; vitest 163 passed.
+- API pytest (4 shards, throwaway DB): 22 + 32 + 48 + 132 = 234 passed, 2 skipped. Mock e2e: 89 passed. API e2e: 200 passed, 3 skipped (lockout, two API-down specs), 0 failed.
+- New spec `apps/web/e2e-api/25-fee-setup-api.spec.ts`: 3 passed. First run 2 passed, 1 failed: my own wrong selector (field errors are not `role=alert`).
+- Detection (separate test DB, real CLI, real school and Super Admin APIs): wrong total, over-paid, deleted payment, orphan allocation, late-approved discount gave exactly 6 findings with the right challan and paisa; a second school got only its own 1; paging and bad page values OK; clean run returned to ok, 0.
+- Failed run (SELECT revoked): latest=failed, never shown as OK. 3 days old: stale=true. No runs: "never", stale.
+- Scheduled run: a throwaway worker with its own Redis and FEE_CHECK_HOUR=0 ran by itself at 00:00:00 Asia/Karachi, result {'mismatch': 2}, visible in both APIs. Dev worker untouched.
+- No false alarm: `make fee-check` on dev after the e2e runs: exit 0, every school with fees on ok, 0 mismatches (dev holds 1165 challans, 575 payments incl. 163 reversals, 59 voids, 239 discounts).
+- Roles: admin, principal, whole-school accountant 200; branch accountant, teacher, parent 403; other school's token 401; module off 403, platform `fee_check` null, CLI exit 3.
+- Screens at 360px and desktop with real bad states (mismatch, failed, stale, never, ok): banner, line, findings page, challan link, Super Admin list and detail. Wording is clear and accuses nobody.
+- Setup page: closed class has no inputs; Enter/Space; typed value survives close; late script; wrong amount; offline; double click; head and class counts unchanged.
+
+Bugs / notes (none blocking):
+- Low, not reproduced (frontend): challan page showed "Something went wrong" once (`auth unavailable`) while the PC was running all API shards; reload worked.
+- Low, wording (frontend): a late-approved discount reads "The approved discount gives Rs 0"; adding "on the day this challan was made" would be clearer.
+- A payment deleted together with its allocations shows only as "Receipt count does not match", with no record to open (by design).
+- Security R1, R2 stay open as recorded above.
+- Not tested: the dev worker's own 02:00 run, real phones, a run that dies half-way (killed process), more than 1000 findings by hand.
+
+**How to try (owner):** Web ko API mode mein chalayein, `http://al-noor.localhost:<port>/login`, test login `admin` (password `apps/api/scripts/seed_dev.py` mein). Fees kholein: "Last checked ... all fee records add up" nazar aana chahiye, "Details" dabayein. Raat ki check se pehle dekhna ho to `make fee-check` chalayein. Super Admin: `platform.localhost` -> Schools -> "Fee check" column.
