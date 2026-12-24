@@ -47,3 +47,17 @@ Run: `docker build apps/api`; `tests/test_fees_pdf.py`. TS client not regenerate
 
 **fss-security:** `pdf_render.py` (fetcher serves memory assets only; autoescape; control/bidi characters stripped; logo SSRF rules; SVG with DTD refused; PNG size cap, JPEG relies on Pillow's bomb check); no per-user rate limit, so one `fees.view` user can keep the render queue full; no audit row for downloads; template CSS takes only regex-checked hex colours.
 **fss-frontend:** three buttons; fetch with the bearer token and save the blob; show a spinner (up to a minute for a class), handle 404 (nothing to print), 422 (print by section), 503 (retry); disable while loading; `make gen-client` first.
+
+## Frontend
+**Verdict: DONE.** `PORT=3210 pnpm --filter web e2e:api` with 15, 18, 21, 22: 37 passed. eslint, tsc clean; vitest 145 passed.
+- Buttons (`fees.view`, API mode, module `fees`): "Download PDF" on every challan (also void, paid, zero); "Print class challans" on `/admin/fees` (class, section, month; prefilled from the filters) and after generating; "Family slip (PDF)" on the student fee page.
+- Family slip is replaced by a reason when this student owes nothing and has no brother or sister (needs `students.view`; without it the button always shows).
+- Route `/admin/fees/pdf/{challan|class|family}`: ids and month checked, fixed API targets, server token, `no-store`, plain file names, bare status on failure, cross-site requests refused (403), 120 s limit.
+- Button: fetch then save in the same page (no new tab), spinner, one request at a time, "Save the PDF" link stays. Messages for 404, 422, 429/503, time-out, lost line, signed out.
+- Files: `lib/fee-desk/pdf.ts` (+test, includes the route), `components/fee-desk/pdf-button.tsx`, `class-print.tsx`, `app/(admin)/admin/fees/pdf/[kind]/route.ts`.
+- Spec `22-fee-pdf-api.spec.ts` reads the real PDFs with `pdftotext` (Git for Windows has it; CI would need poppler-utils).
+- Open locally: `make dev`, `/login?school=al-noor` as `admin` (seed password), Fees; module `fees` on.
+- Failed runs while building (all spec mistakes): family check after next month was billed; seed teacher must change password; "Al Noor" spelled "Al-Noor".
+- Not tested: real phone, installed PWA, iOS Safari saving; 429 and real 503 from the renderer (only simulated); a class near 100.
+- **pwa-mobile:** save/open on Android and iOS, both in the browser and installed; long wait with the screen locking.
+- Shared data (city-grammar): each run of 22 adds a "Pdf <run>" class (4 students, 2 months, a waiver, a payment, a void) and a teacher `e2e-qa22-<run>`. Fees left off; al-noor read only.
