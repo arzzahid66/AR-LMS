@@ -668,6 +668,124 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/fees/reports/collection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Collection Report
+         * @description Receipts and reversals dated by the day they were entered.
+         */
+        get: operations["getCollectionReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fees/reports/collection.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Collection Report
+         * @description Every line of the range, then the net total.
+         */
+        get: operations["downloadCollectionReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fees/reports/fee-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Fee List
+         * @description One row per student billed in this class (also if they have left or moved) or enrolled
+         *     in it now. `session_id` defaults to the current session.
+         */
+        get: operations["getFeeList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fees/reports/fee-list.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Fee List
+         * @description Per month: billed, paid, balance, status (empty when not billed).
+         */
+        get: operations["downloadFeeList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fees/reports/month": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Month Summary
+         * @description Per class and section as printed on the challan; void challans are left out.
+         */
+        get: operations["getMonthSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fees/reports/month.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Month Summary */
+        get: operations["downloadMonthSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/fees/structures": {
         parameters: {
             query?: never;
@@ -1353,6 +1471,24 @@ export interface components {
             /** Period */
             period: string;
         };
+        /** Amounts */
+        Amounts: {
+            /**
+             * Balance Minor
+             * @default 0
+             */
+            balance_minor: number;
+            /**
+             * Billed Minor
+             * @default 0
+             */
+            billed_minor: number;
+            /**
+             * Paid Minor
+             * @default 0
+             */
+            paid_minor: number;
+        };
         /**
          * ApiError
          * @description Error body for 4xx/5xx responses (FastAPI's HTTPException shape).
@@ -1424,6 +1560,51 @@ export interface components {
             is_active?: boolean | null;
             /** Name */
             name?: string | null;
+        };
+        /** CashierSum */
+        CashierSum: {
+            /**
+             * Bank Minor
+             * @default 0
+             */
+            bank_minor: number;
+            /**
+             * Cash Minor
+             * @default 0
+             */
+            cash_minor: number;
+            /**
+             * Cashier Id
+             * Format: uuid
+             */
+            cashier_id: string;
+            /** Cashier Name */
+            cashier_name: string;
+            /**
+             * Net Minor
+             * @default 0
+             */
+            net_minor: number;
+            /**
+             * Payment Count
+             * @default 0
+             */
+            payment_count: number;
+            /**
+             * Received Minor
+             * @default 0
+             */
+            received_minor: number;
+            /**
+             * Reversal Count
+             * @default 0
+             */
+            reversal_count: number;
+            /**
+             * Reversed Minor
+             * @default 0
+             */
+            reversed_minor: number;
         };
         /** ChallanDetail */
         ChallanDetail: {
@@ -1698,6 +1879,120 @@ export interface components {
             /** Total Minor */
             total_minor: number;
         };
+        /** CollectionLine */
+        CollectionLine: {
+            /** Admission No */
+            admission_no: string;
+            /** Amount Minor */
+            amount_minor: number;
+            /**
+             * Cashier Id
+             * Format: uuid
+             */
+            cashier_id: string;
+            /** Cashier Name */
+            cashier_name: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Method */
+            method: string;
+            /**
+             * Payment Id
+             * Format: uuid
+             */
+            payment_id: string;
+            /** Reason */
+            reason: string | null;
+            /** Receipt No */
+            receipt_no: string;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+            /** Reference */
+            reference: string | null;
+            /** Reverses Payment Id */
+            reverses_payment_id: string | null;
+            /** Reverses Receipt No */
+            reverses_receipt_no: string | null;
+            /**
+             * Student Id
+             * Format: uuid
+             */
+            student_id: string;
+            /** Student Name */
+            student_name: string;
+        };
+        /** CollectionReport */
+        CollectionReport: {
+            /** By Cashier */
+            by_cashier: components["schemas"]["CashierSum"][];
+            /** By Day */
+            by_day: components["schemas"]["DaySum"][];
+            /** By Method */
+            by_method: components["schemas"]["MethodSum"][];
+            /**
+             * Date From
+             * Format: date
+             */
+            date_from: string;
+            /**
+             * Date To
+             * Format: date
+             */
+            date_to: string;
+            /** Lines */
+            lines: components["schemas"]["CollectionLine"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total Lines */
+            total_lines: number;
+            totals: components["schemas"]["CollectionSum"];
+        };
+        /** CollectionSum */
+        CollectionSum: {
+            /**
+             * Bank Minor
+             * @default 0
+             */
+            bank_minor: number;
+            /**
+             * Cash Minor
+             * @default 0
+             */
+            cash_minor: number;
+            /**
+             * Net Minor
+             * @default 0
+             */
+            net_minor: number;
+            /**
+             * Payment Count
+             * @default 0
+             */
+            payment_count: number;
+            /**
+             * Received Minor
+             * @default 0
+             */
+            received_minor: number;
+            /**
+             * Reversal Count
+             * @default 0
+             */
+            reversal_count: number;
+            /**
+             * Reversed Minor
+             * @default 0
+             */
+            reversed_minor: number;
+        };
         /** Counts */
         Counts: {
             /**
@@ -1725,6 +2020,49 @@ export interface components {
              * @default 0
              */
             P: number;
+        };
+        /** DaySum */
+        DaySum: {
+            /**
+             * Bank Minor
+             * @default 0
+             */
+            bank_minor: number;
+            /**
+             * Cash Minor
+             * @default 0
+             */
+            cash_minor: number;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Net Minor
+             * @default 0
+             */
+            net_minor: number;
+            /**
+             * Payment Count
+             * @default 0
+             */
+            payment_count: number;
+            /**
+             * Received Minor
+             * @default 0
+             */
+            received_minor: number;
+            /**
+             * Reversal Count
+             * @default 0
+             */
+            reversal_count: number;
+            /**
+             * Reversed Minor
+             * @default 0
+             */
+            reversed_minor: number;
         };
         /** DayView */
         DayView: {
@@ -1989,6 +2327,38 @@ export interface components {
             /** Primary Phone */
             primary_phone: string | null;
         };
+        /** FeeCell */
+        FeeCell: {
+            /**
+             * Balance Minor
+             * @default 0
+             */
+            balance_minor: number;
+            /**
+             * Billed Minor
+             * @default 0
+             */
+            billed_minor: number;
+            /**
+             * Challan Id
+             * Format: uuid
+             */
+            challan_id: string;
+            /** Challan No */
+            challan_no: string;
+            /** Overdue */
+            overdue: boolean;
+            /**
+             * Paid Minor
+             * @default 0
+             */
+            paid_minor: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "unpaid" | "partial" | "paid" | "void";
+        };
         /** FeeHead */
         FeeHead: {
             /**
@@ -2038,6 +2408,51 @@ export interface components {
             kind?: ("primary" | "additional") | null;
             /** Name */
             name?: string | null;
+        };
+        /** FeeList */
+        FeeList: {
+            /** Branch Name */
+            branch_name: string;
+            /**
+             * Class Id
+             * Format: uuid
+             */
+            class_id: string;
+            /** Class Name */
+            class_name: string;
+            /** Month Totals */
+            month_totals: components["schemas"]["Amounts"][];
+            /** Months */
+            months: string[];
+            /** Rows */
+            rows: components["schemas"]["FeeListRow"][];
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** Session Name */
+            session_name: string;
+            total: components["schemas"]["Amounts"];
+        };
+        /** FeeListRow */
+        FeeListRow: {
+            /** Admission No */
+            admission_no: string;
+            /** Cells */
+            cells: (components["schemas"]["FeeCell"] | null)[];
+            /** Name */
+            name: string;
+            /** Section Name */
+            section_name: string;
+            /**
+             * Student Id
+             * Format: uuid
+             */
+            student_id: string;
+            /** Student Status */
+            student_status: string;
+            total: components["schemas"]["Amounts"];
         };
         /** FeeStudentMatch */
         FeeStudentMatch: {
@@ -2216,6 +2631,131 @@ export interface components {
         Message: {
             /** Detail */
             detail: string;
+        };
+        /** MethodSum */
+        MethodSum: {
+            /**
+             * Bank Minor
+             * @default 0
+             */
+            bank_minor: number;
+            /**
+             * Cash Minor
+             * @default 0
+             */
+            cash_minor: number;
+            /** Method */
+            method: string;
+            /**
+             * Net Minor
+             * @default 0
+             */
+            net_minor: number;
+            /**
+             * Payment Count
+             * @default 0
+             */
+            payment_count: number;
+            /**
+             * Received Minor
+             * @default 0
+             */
+            received_minor: number;
+            /**
+             * Reversal Count
+             * @default 0
+             */
+            reversal_count: number;
+            /**
+             * Reversed Minor
+             * @default 0
+             */
+            reversed_minor: number;
+        };
+        /** MonthSection */
+        MonthSection: {
+            /**
+             * Billed Minor
+             * @default 0
+             */
+            billed_minor: number;
+            /** Branch Name */
+            branch_name: string;
+            /**
+             * Class Id
+             * Format: uuid
+             */
+            class_id: string;
+            /** Class Name */
+            class_name: string;
+            /**
+             * Collected Minor
+             * @default 0
+             */
+            collected_minor: number;
+            /**
+             * Outstanding Minor
+             * @default 0
+             */
+            outstanding_minor: number;
+            /**
+             * Overdue Minor
+             * @default 0
+             */
+            overdue_minor: number;
+            /**
+             * Section Id
+             * Format: uuid
+             */
+            section_id: string;
+            /** Section Name */
+            section_name: string;
+            /**
+             * Students
+             * @default 0
+             */
+            students: number;
+        };
+        /** MonthSum */
+        MonthSum: {
+            /**
+             * Billed Minor
+             * @default 0
+             */
+            billed_minor: number;
+            /**
+             * Collected Minor
+             * @default 0
+             */
+            collected_minor: number;
+            /**
+             * Outstanding Minor
+             * @default 0
+             */
+            outstanding_minor: number;
+            /**
+             * Overdue Minor
+             * @default 0
+             */
+            overdue_minor: number;
+            /**
+             * Students
+             * @default 0
+             */
+            students: number;
+        };
+        /** MonthSummary */
+        MonthSummary: {
+            /** Period */
+            period: string;
+            /** Sections */
+            sections: components["schemas"]["MonthSection"][];
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            total: components["schemas"]["MonthSum"];
         };
         /** Payment */
         Payment: {
@@ -5762,6 +6302,414 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getCollectionReport: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollectionReport"];
+                };
+            };
+            /** @description Missing, invalid or other-school access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied or module off */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found (also outside your branches) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict with the ledger or existing data */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    downloadCollectionReport: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Missing, invalid or other-school access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied or module off */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found (also outside your branches) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict with the ledger or existing data */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getFeeList: {
+        parameters: {
+            query: {
+                class_id: string;
+                session_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeeList"];
+                };
+            };
+            /** @description Missing, invalid or other-school access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied or module off */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found (also outside your branches) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict with the ledger or existing data */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    downloadFeeList: {
+        parameters: {
+            query: {
+                class_id: string;
+                session_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Missing, invalid or other-school access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied or module off */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found (also outside your branches) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict with the ledger or existing data */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getMonthSummary: {
+        parameters: {
+            query: {
+                period: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthSummary"];
+                };
+            };
+            /** @description Missing, invalid or other-school access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied or module off */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found (also outside your branches) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict with the ledger or existing data */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    downloadMonthSummary: {
+        parameters: {
+            query: {
+                period: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Missing, invalid or other-school access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied or module off */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found (also outside your branches) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict with the ledger or existing data */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["ApiError"];
                 };
             };
             /** @description Validation Error */

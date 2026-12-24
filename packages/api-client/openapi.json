@@ -151,6 +151,27 @@
         "title": "Allocation",
         "type": "object"
       },
+      "Amounts": {
+        "properties": {
+          "balance_minor": {
+            "default": 0,
+            "title": "Balance Minor",
+            "type": "integer"
+          },
+          "billed_minor": {
+            "default": 0,
+            "title": "Billed Minor",
+            "type": "integer"
+          },
+          "paid_minor": {
+            "default": 0,
+            "title": "Paid Minor",
+            "type": "integer"
+          }
+        },
+        "title": "Amounts",
+        "type": "object"
+      },
       "ApiError": {
         "description": "Error body for 4xx/5xx responses (FastAPI's HTTPException shape).",
         "properties": {
@@ -343,6 +364,60 @@
           }
         },
         "title": "BranchUpdate",
+        "type": "object"
+      },
+      "CashierSum": {
+        "properties": {
+          "bank_minor": {
+            "default": 0,
+            "title": "Bank Minor",
+            "type": "integer"
+          },
+          "cash_minor": {
+            "default": 0,
+            "title": "Cash Minor",
+            "type": "integer"
+          },
+          "cashier_id": {
+            "format": "uuid",
+            "title": "Cashier Id",
+            "type": "string"
+          },
+          "cashier_name": {
+            "title": "Cashier Name",
+            "type": "string"
+          },
+          "net_minor": {
+            "default": 0,
+            "title": "Net Minor",
+            "type": "integer"
+          },
+          "payment_count": {
+            "default": 0,
+            "title": "Payment Count",
+            "type": "integer"
+          },
+          "received_minor": {
+            "default": 0,
+            "title": "Received Minor",
+            "type": "integer"
+          },
+          "reversal_count": {
+            "default": 0,
+            "title": "Reversal Count",
+            "type": "integer"
+          },
+          "reversed_minor": {
+            "default": 0,
+            "title": "Reversed Minor",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cashier_id",
+          "cashier_name"
+        ],
+        "title": "CashierSum",
         "type": "object"
       },
       "ChallanDetail": {
@@ -978,6 +1053,235 @@
         "title": "Collection",
         "type": "object"
       },
+      "CollectionLine": {
+        "properties": {
+          "admission_no": {
+            "title": "Admission No",
+            "type": "string"
+          },
+          "amount_minor": {
+            "title": "Amount Minor",
+            "type": "integer"
+          },
+          "cashier_id": {
+            "format": "uuid",
+            "title": "Cashier Id",
+            "type": "string"
+          },
+          "cashier_name": {
+            "title": "Cashier Name",
+            "type": "string"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "payment_id": {
+            "format": "uuid",
+            "title": "Payment Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "receipt_no": {
+            "title": "Receipt No",
+            "type": "string"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "reverses_payment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reverses Payment Id"
+          },
+          "reverses_receipt_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reverses Receipt No"
+          },
+          "student_id": {
+            "format": "uuid",
+            "title": "Student Id",
+            "type": "string"
+          },
+          "student_name": {
+            "title": "Student Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "payment_id",
+          "receipt_no",
+          "date",
+          "received_at",
+          "student_id",
+          "admission_no",
+          "student_name",
+          "method",
+          "amount_minor",
+          "reference",
+          "cashier_id",
+          "cashier_name",
+          "reverses_payment_id",
+          "reverses_receipt_no",
+          "reason"
+        ],
+        "title": "CollectionLine",
+        "type": "object"
+      },
+      "CollectionReport": {
+        "properties": {
+          "by_cashier": {
+            "items": {
+              "$ref": "#/components/schemas/CashierSum"
+            },
+            "title": "By Cashier",
+            "type": "array"
+          },
+          "by_day": {
+            "items": {
+              "$ref": "#/components/schemas/DaySum"
+            },
+            "title": "By Day",
+            "type": "array"
+          },
+          "by_method": {
+            "items": {
+              "$ref": "#/components/schemas/MethodSum"
+            },
+            "title": "By Method",
+            "type": "array"
+          },
+          "date_from": {
+            "format": "date",
+            "title": "Date From",
+            "type": "string"
+          },
+          "date_to": {
+            "format": "date",
+            "title": "Date To",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/CollectionLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total_lines": {
+            "title": "Total Lines",
+            "type": "integer"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/CollectionSum"
+          }
+        },
+        "required": [
+          "date_from",
+          "date_to",
+          "totals",
+          "by_day",
+          "by_method",
+          "by_cashier",
+          "lines",
+          "total_lines",
+          "page",
+          "page_size"
+        ],
+        "title": "CollectionReport",
+        "type": "object"
+      },
+      "CollectionSum": {
+        "properties": {
+          "bank_minor": {
+            "default": 0,
+            "title": "Bank Minor",
+            "type": "integer"
+          },
+          "cash_minor": {
+            "default": 0,
+            "title": "Cash Minor",
+            "type": "integer"
+          },
+          "net_minor": {
+            "default": 0,
+            "title": "Net Minor",
+            "type": "integer"
+          },
+          "payment_count": {
+            "default": 0,
+            "title": "Payment Count",
+            "type": "integer"
+          },
+          "received_minor": {
+            "default": 0,
+            "title": "Received Minor",
+            "type": "integer"
+          },
+          "reversal_count": {
+            "default": 0,
+            "title": "Reversal Count",
+            "type": "integer"
+          },
+          "reversed_minor": {
+            "default": 0,
+            "title": "Reversed Minor",
+            "type": "integer"
+          }
+        },
+        "title": "CollectionSum",
+        "type": "object"
+      },
       "Counts": {
         "properties": {
           "A": {
@@ -1007,6 +1311,55 @@
           }
         },
         "title": "Counts",
+        "type": "object"
+      },
+      "DaySum": {
+        "properties": {
+          "bank_minor": {
+            "default": 0,
+            "title": "Bank Minor",
+            "type": "integer"
+          },
+          "cash_minor": {
+            "default": 0,
+            "title": "Cash Minor",
+            "type": "integer"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "net_minor": {
+            "default": 0,
+            "title": "Net Minor",
+            "type": "integer"
+          },
+          "payment_count": {
+            "default": 0,
+            "title": "Payment Count",
+            "type": "integer"
+          },
+          "received_minor": {
+            "default": 0,
+            "title": "Received Minor",
+            "type": "integer"
+          },
+          "reversal_count": {
+            "default": 0,
+            "title": "Reversal Count",
+            "type": "integer"
+          },
+          "reversed_minor": {
+            "default": 0,
+            "title": "Reversed Minor",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "title": "DaySum",
         "type": "object"
       },
       "DayView": {
@@ -1733,6 +2086,56 @@
         "title": "FamilyOut",
         "type": "object"
       },
+      "FeeCell": {
+        "properties": {
+          "balance_minor": {
+            "default": 0,
+            "title": "Balance Minor",
+            "type": "integer"
+          },
+          "billed_minor": {
+            "default": 0,
+            "title": "Billed Minor",
+            "type": "integer"
+          },
+          "challan_id": {
+            "format": "uuid",
+            "title": "Challan Id",
+            "type": "string"
+          },
+          "challan_no": {
+            "title": "Challan No",
+            "type": "string"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "boolean"
+          },
+          "paid_minor": {
+            "default": 0,
+            "title": "Paid Minor",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "unpaid",
+              "partial",
+              "paid",
+              "void"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "challan_id",
+          "challan_no",
+          "status",
+          "overdue"
+        ],
+        "title": "FeeCell",
+        "type": "object"
+      },
       "FeeHead": {
         "properties": {
           "frequency": {
@@ -1872,6 +2275,122 @@
           }
         },
         "title": "FeeHeadUpdate",
+        "type": "object"
+      },
+      "FeeList": {
+        "properties": {
+          "branch_name": {
+            "title": "Branch Name",
+            "type": "string"
+          },
+          "class_id": {
+            "format": "uuid",
+            "title": "Class Id",
+            "type": "string"
+          },
+          "class_name": {
+            "title": "Class Name",
+            "type": "string"
+          },
+          "month_totals": {
+            "items": {
+              "$ref": "#/components/schemas/Amounts"
+            },
+            "title": "Month Totals",
+            "type": "array"
+          },
+          "months": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/FeeListRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "session_name": {
+            "title": "Session Name",
+            "type": "string"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Amounts"
+          }
+        },
+        "required": [
+          "session_id",
+          "session_name",
+          "branch_name",
+          "class_id",
+          "class_name",
+          "months",
+          "rows",
+          "month_totals",
+          "total"
+        ],
+        "title": "FeeList",
+        "type": "object"
+      },
+      "FeeListRow": {
+        "properties": {
+          "admission_no": {
+            "title": "Admission No",
+            "type": "string"
+          },
+          "cells": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/FeeCell"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "section_name": {
+            "title": "Section Name",
+            "type": "string"
+          },
+          "student_id": {
+            "format": "uuid",
+            "title": "Student Id",
+            "type": "string"
+          },
+          "student_status": {
+            "title": "Student Status",
+            "type": "string"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Amounts"
+          }
+        },
+        "required": [
+          "student_id",
+          "admission_no",
+          "name",
+          "student_status",
+          "section_name",
+          "cells",
+          "total"
+        ],
+        "title": "FeeListRow",
         "type": "object"
       },
       "FeeStudentMatch": {
@@ -2432,6 +2951,176 @@
           "detail"
         ],
         "title": "Message",
+        "type": "object"
+      },
+      "MethodSum": {
+        "properties": {
+          "bank_minor": {
+            "default": 0,
+            "title": "Bank Minor",
+            "type": "integer"
+          },
+          "cash_minor": {
+            "default": 0,
+            "title": "Cash Minor",
+            "type": "integer"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "net_minor": {
+            "default": 0,
+            "title": "Net Minor",
+            "type": "integer"
+          },
+          "payment_count": {
+            "default": 0,
+            "title": "Payment Count",
+            "type": "integer"
+          },
+          "received_minor": {
+            "default": 0,
+            "title": "Received Minor",
+            "type": "integer"
+          },
+          "reversal_count": {
+            "default": 0,
+            "title": "Reversal Count",
+            "type": "integer"
+          },
+          "reversed_minor": {
+            "default": 0,
+            "title": "Reversed Minor",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "method"
+        ],
+        "title": "MethodSum",
+        "type": "object"
+      },
+      "MonthSection": {
+        "properties": {
+          "billed_minor": {
+            "default": 0,
+            "title": "Billed Minor",
+            "type": "integer"
+          },
+          "branch_name": {
+            "title": "Branch Name",
+            "type": "string"
+          },
+          "class_id": {
+            "format": "uuid",
+            "title": "Class Id",
+            "type": "string"
+          },
+          "class_name": {
+            "title": "Class Name",
+            "type": "string"
+          },
+          "collected_minor": {
+            "default": 0,
+            "title": "Collected Minor",
+            "type": "integer"
+          },
+          "outstanding_minor": {
+            "default": 0,
+            "title": "Outstanding Minor",
+            "type": "integer"
+          },
+          "overdue_minor": {
+            "default": 0,
+            "title": "Overdue Minor",
+            "type": "integer"
+          },
+          "section_id": {
+            "format": "uuid",
+            "title": "Section Id",
+            "type": "string"
+          },
+          "section_name": {
+            "title": "Section Name",
+            "type": "string"
+          },
+          "students": {
+            "default": 0,
+            "title": "Students",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "branch_name",
+          "class_id",
+          "class_name",
+          "section_id",
+          "section_name"
+        ],
+        "title": "MonthSection",
+        "type": "object"
+      },
+      "MonthSum": {
+        "properties": {
+          "billed_minor": {
+            "default": 0,
+            "title": "Billed Minor",
+            "type": "integer"
+          },
+          "collected_minor": {
+            "default": 0,
+            "title": "Collected Minor",
+            "type": "integer"
+          },
+          "outstanding_minor": {
+            "default": 0,
+            "title": "Outstanding Minor",
+            "type": "integer"
+          },
+          "overdue_minor": {
+            "default": 0,
+            "title": "Overdue Minor",
+            "type": "integer"
+          },
+          "students": {
+            "default": 0,
+            "title": "Students",
+            "type": "integer"
+          }
+        },
+        "title": "MonthSum",
+        "type": "object"
+      },
+      "MonthSummary": {
+        "properties": {
+          "period": {
+            "title": "Period",
+            "type": "string"
+          },
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/MonthSection"
+            },
+            "title": "Sections",
+            "type": "array"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          },
+          "total": {
+            "$ref": "#/components/schemas/MonthSum"
+          }
+        },
+        "required": [
+          "period",
+          "today",
+          "sections",
+          "total"
+        ],
+        "title": "MonthSummary",
         "type": "object"
       },
       "Payment": {
@@ -8827,6 +9516,593 @@
           }
         },
         "summary": "Reverse Payment",
+        "tags": [
+          "fees",
+          "fees"
+        ]
+      }
+    },
+    "/api/v1/fees/reports/collection": {
+      "get": {
+        "description": "Receipts and reversals dated by the day they were entered.",
+        "operationId": "getCollectionReport",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "To",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied or module off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found (also outside your branches)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict with the ledger or existing data"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Collection Report",
+        "tags": [
+          "fees",
+          "fees"
+        ]
+      }
+    },
+    "/api/v1/fees/reports/collection.csv": {
+      "get": {
+        "description": "Every line of the range, then the net total.",
+        "operationId": "downloadCollectionReport",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "To",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied or module off"
+          },
+          "404": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found (also outside your branches)"
+          },
+          "409": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict with the ledger or existing data"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Collection Report",
+        "tags": [
+          "fees",
+          "fees"
+        ]
+      }
+    },
+    "/api/v1/fees/reports/fee-list": {
+      "get": {
+        "description": "One row per student billed in this class (also if they have left or moved) or enrolled\nin it now. `session_id` defaults to the current session.",
+        "operationId": "getFeeList",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "class_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Class Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeeList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied or module off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found (also outside your branches)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict with the ledger or existing data"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Fee List",
+        "tags": [
+          "fees",
+          "fees"
+        ]
+      }
+    },
+    "/api/v1/fees/reports/fee-list.csv": {
+      "get": {
+        "description": "Per month: billed, paid, balance, status (empty when not billed).",
+        "operationId": "downloadFeeList",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "class_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Class Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied or module off"
+          },
+          "404": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found (also outside your branches)"
+          },
+          "409": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict with the ledger or existing data"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Fee List",
+        "tags": [
+          "fees",
+          "fees"
+        ]
+      }
+    },
+    "/api/v1/fees/reports/month": {
+      "get": {
+        "description": "Per class and section as printed on the challan; void challans are left out.",
+        "operationId": "getMonthSummary",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9]\\d{3}-(0[1-9]|1[0-2])$",
+              "title": "Period",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied or module off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found (also outside your branches)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict with the ledger or existing data"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Month Summary",
+        "tags": [
+          "fees",
+          "fees"
+        ]
+      }
+    },
+    "/api/v1/fees/reports/month.csv": {
+      "get": {
+        "operationId": "downloadMonthSummary",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period",
+            "required": true,
+            "schema": {
+              "pattern": "^[1-9]\\d{3}-(0[1-9]|1[0-2])$",
+              "title": "Period",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied or module off"
+          },
+          "404": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found (also outside your branches)"
+          },
+          "409": {
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict with the ledger or existing data"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Month Summary",
         "tags": [
           "fees",
           "fees"
