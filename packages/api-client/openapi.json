@@ -1761,12 +1761,12 @@
             "type": "string"
           },
           "first_period": {
-            "pattern": "^[1-9]\\d{3}-(0[1-9]|1[0-2])$",
+            "pattern": "^[1-9][0-9]{3}-(0[1-9]|1[0-2])$",
             "title": "First Period",
             "type": "string"
           },
           "last_period": {
-            "pattern": "^[1-9]\\d{3}-(0[1-9]|1[0-2])$",
+            "pattern": "^[1-9][0-9]{3}-(0[1-9]|1[0-2])$",
             "title": "Last Period",
             "type": "string"
           },
@@ -2493,7 +2493,7 @@
             "type": "array"
           },
           "period": {
-            "pattern": "^[1-9]\\d{3}-(0[1-9]|1[0-2])$",
+            "pattern": "^[1-9][0-9]{3}-(0[1-9]|1[0-2])$",
             "title": "Period",
             "type": "string"
           },
@@ -7650,7 +7650,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "pattern": "^[1-9]\\d{3}-(0[1-9]|1[0-2])$",
+                  "pattern": "^[1-9][0-9]{3}-(0[1-9]|1[0-2])$",
                   "type": "string"
                 },
                 {
@@ -9950,7 +9950,7 @@
             "name": "period",
             "required": true,
             "schema": {
-              "pattern": "^[1-9]\\d{3}-(0[1-9]|1[0-2])$",
+              "pattern": "^[1-9][0-9]{3}-(0[1-9]|1[0-2])$",
               "title": "Period",
               "type": "string"
             }
@@ -10034,7 +10034,7 @@
             "name": "period",
             "required": true,
             "schema": {
-              "pattern": "^[1-9]\\d{3}-(0[1-9]|1[0-2])$",
+              "pattern": "^[1-9][0-9]{3}-(0[1-9]|1[0-2])$",
               "title": "Period",
               "type": "string"
             }

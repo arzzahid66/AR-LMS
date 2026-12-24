@@ -8,16 +8,20 @@ today's total. Branch scope is the student's branch, as everywhere in this modul
 
 import csv
 import io
-from collections.abc import Iterable, Sequence
+import unicodedata
+from collections.abc import Callable, Iterable, Sequence
 from datetime import date, datetime
 from decimal import Decimal
+from functools import cache
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Response
+import anyio
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 from sqlalchemy import text
 
+from app.core.academic import MAX_SESSION_MONTHS, session_too_long
 from app.core.rbac import Access, guard, not_found
 from app.core.tenancy import CurrentTenantDB
 from app.modules.fees.common import (
@@ -32,9 +36,29 @@ from app.modules.fees.common import (
     scope_ids,
 )
 
-router = APIRouter(prefix="/reports", tags=["fees"], responses=ERRORS)
+# names and amounts must not stay in the browser cache of a shared office PC
+NO_STORE = {"Cache-Control": "no-store"}
+
+
+async def _no_store(response: Response) -> None:
+    response.headers.update(NO_STORE)
+
+
+router = APIRouter(
+    prefix="/reports", tags=["fees"], responses=ERRORS, dependencies=[Depends(_no_store)]
+)
 
 MAX_DAYS = 366
+
+
+@cache
+def _workers() -> anyio.CapacityLimiter:
+    return anyio.CapacityLimiter(2)  # more would only compete with the event loop for the GIL
+
+
+async def _off_loop[**P, T](func: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """Build large reports in a worker thread, so other requests are still answered."""
+    return await anyio.to_thread.run_sync(lambda: func(*args, **kwargs), limiter=_workers())
 
 
 class CollectionSum(BaseModel):
@@ -170,58 +194,62 @@ _PAYMENTS = (
     "   AND p.received_at < (CAST(:end AS date) + 1)::timestamp AT TIME ZONE t.timezone"
     "   AND (CAST(:scope AS uuid[]) IS NULL OR st.branch_id = ANY(:scope))"
     " ORDER BY p.received_at, p.id"
+    " LIMIT :lim OFFSET :off"  # both NULL = every line
+)
+
+# The same payments as _PAYMENTS, summed: one row per day, method, cashier and direction.
+_PAYMENT_SUMS = (
+    "SELECT (p.received_at AT TIME ZONE t.timezone)::date AS day, p.method,"
+    " p.received_by AS cashier_id, coalesce(s.name, u.username) AS cashier_name,"
+    " p.reverses_payment_id IS NOT NULL AS reversal,"
+    " sum(p.amount_minor)::bigint AS amount, count(*) AS n"
+    " FROM payments p"
+    " JOIN tenants t ON t.id = p.tenant_id"
+    " JOIN students st ON st.id = p.student_id"
+    " JOIN users u ON u.id = p.received_by"
+    " LEFT JOIN staff s ON s.user_id = p.received_by"
+    " WHERE p.received_at >= CAST(:start AS date)::timestamp AT TIME ZONE t.timezone"
+    "   AND p.received_at < (CAST(:end AS date) + 1)::timestamp AT TIME ZONE t.timezone"
+    "   AND (CAST(:scope AS uuid[]) IS NULL OR st.branch_id = ANY(:scope))"
+    " GROUP BY 1, 2, 3, 4, 5 ORDER BY 1"
 )
 
 
-async def _payment_rows(db: CurrentTenantDB, access: Access, start: date, end: date) -> list[Any]:
+def _range(access: Access, start: date, end: date) -> dict[str, Any]:
     if not 0 <= (end - start).days < MAX_DAYS:
         raise HTTPException(
             status_code=422, detail=f"choose a date range of 1 to {MAX_DAYS} days, from <= to"
         )
-    rows = await db.session.execute(
-        text(_PAYMENTS), {"start": start, "end": end, "scope": scope_ids(access, VIEW)}
-    )
-    return list(rows.all())
+    return {"start": start, "end": end, "scope": scope_ids(access, VIEW)}
 
 
 def _sums(
-    rows: list[Any],
+    groups: Iterable[Any],
 ) -> tuple[CollectionSum, dict[date, DaySum], dict[str, MethodSum], dict[UUID, CashierSum]]:
-    """Rows are folded into a few groups first: updating a model per row is too slow."""
-    groups: dict[tuple[date, str, UUID, str, bool], list[int]] = {}
-    for r in rows:
-        key = (
-            r.local_at.date(),
-            r.method,
-            r.cashier_id,
-            r.cashier_name,
-            r.reverses_payment_id is not None,
-        )
-        group = groups.setdefault(key, [0, 0])
-        group[0] += r.amount_minor
-        group[1] += 1
     totals = CollectionSum()
     days: dict[date, DaySum] = {}
     methods: dict[str, MethodSum] = {}
     cashiers: dict[UUID, CashierSum] = {}
-    for (day, method, cashier_id, name, reversal), (amount, count) in groups.items():
+    for g in groups:
         for total in (
             totals,
-            days.setdefault(day, DaySum(date=day)),
-            methods.setdefault(method, MethodSum(method=method)),
-            cashiers.setdefault(cashier_id, CashierSum(cashier_id=cashier_id, cashier_name=name)),
+            days.setdefault(g.day, DaySum(date=g.day)),
+            methods.setdefault(g.method, MethodSum(method=g.method)),
+            cashiers.setdefault(
+                g.cashier_id, CashierSum(cashier_id=g.cashier_id, cashier_name=g.cashier_name)
+            ),
         ):
-            if reversal:
-                total.reversed_minor -= amount
-                total.reversal_count += count
+            if g.reversal:
+                total.reversed_minor -= g.amount
+                total.reversal_count += g.n
             else:
-                total.received_minor += amount
-                total.payment_count += count
-            total.net_minor += amount
-            if method == "cash":
-                total.cash_minor += amount
+                total.received_minor += g.amount
+                total.payment_count += g.n
+            total.net_minor += g.amount
+            if g.method == "cash":
+                total.cash_minor += g.amount
             else:
-                total.bank_minor += amount
+                total.bank_minor += g.amount
     return totals, days, methods, cashiers
 
 
@@ -239,9 +267,11 @@ async def get_collection_report(
     page_size: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> CollectionReport:
     """Receipts and reversals dated by the day they were entered."""
-    rows = await _payment_rows(db, access, date_from, date_to)
-    totals, days, methods, cashiers = _sums(rows)
-    start = (page - 1) * page_size
+    params = _range(access, date_from, date_to)
+    totals, days, methods, cashiers = _sums(await db.session.execute(text(_PAYMENT_SUMS), params))
+    lines = await db.session.execute(
+        text(_PAYMENTS), {**params, "lim": page_size, "off": (page - 1) * page_size}
+    )
     return CollectionReport(
         date_from=date_from,
         date_to=date_to,
@@ -249,11 +279,8 @@ async def get_collection_report(
         by_day=list(days.values()),
         by_method=sorted(methods.values(), key=lambda m: m.method),
         by_cashier=sorted(cashiers.values(), key=lambda c: (c.cashier_name, c.cashier_id)),
-        lines=[
-            CollectionLine(**r._asdict(), date=r.local_at.date())
-            for r in rows[start : start + page_size]
-        ],
-        total_lines=len(rows),
+        lines=[CollectionLine(**r._asdict(), date=r.local_at.date()) for r in lines],
+        total_lines=totals.payment_count + totals.reversal_count,
         page=page,
         page_size=page_size,
     )
@@ -357,6 +384,9 @@ async def get_fee_list(
     ).first()
     if session is None:
         raise not_found("session")
+    if session_too_long(session.starts_on, session.ends_on):  # rows from before the limit
+        detail = f"the session is longer than {MAX_SESSION_MONTHS} months; correct its dates"
+        raise HTTPException(status_code=422, detail=detail)
     found = await challans(
         db.session,
         await school_today(db.session),
@@ -364,12 +394,7 @@ async def get_fee_list(
         cls=class_id,
         session=session_id,
     )
-    billed: dict[UUID, dict[str, ChallanRow]] = {}
-    latest: dict[UUID, str] = {}  # section of the newest challan (rows come newest first)
-    for c in found.items:
-        if c.status != "void":
-            billed.setdefault(c.student_id, {})[c.period] = c
-            latest.setdefault(c.student_id, c.section_name)
+    billed_ids = list({c.student_id for c in found.items if c.status != "void"})
     students = await db.session.execute(
         text(
             "SELECT st.id, st.admission_no, st.status,"
@@ -383,11 +408,30 @@ async def get_fee_list(
             " WHERE (st.id = ANY(:ids) OR e.id IS NOT NULL)"
             "   AND (CAST(:scope AS uuid[]) IS NULL OR st.branch_id = ANY(:scope))"
         ),
-        {"s": session_id, "c": class_id, "ids": list(billed), "scope": scope},
+        {"s": session_id, "c": class_id, "ids": billed_ids, "scope": scope},
     )
-    months = sorted(
-        set(_months(session.starts_on, session.ends_on)).union(*(b.keys() for b in billed.values()))
+    head = FeeList(
+        session_id=session_id,
+        session_name=session.name,
+        branch_name=cls.branch_name,
+        class_id=class_id,
+        class_name=cls.name,
+        months=_months(session.starts_on, session.ends_on),
+        rows=[],
+        month_totals=[],
+        total=Amounts(),
     )
+    return await _off_loop(_fill_fee_list, head, found.items, students.all())
+
+
+def _fill_fee_list(report: FeeList, items: list[ChallanRow], students: Sequence[Any]) -> FeeList:
+    billed: dict[UUID, dict[str, ChallanRow]] = {}
+    latest: dict[UUID, str] = {}  # section of the newest challan (rows come newest first)
+    for c in items:
+        if c.status != "void":
+            billed.setdefault(c.student_id, {})[c.period] = c
+            latest.setdefault(c.student_id, c.section_name)
+    months = sorted(set(report.months).union(*(b.keys() for b in billed.values())))
     month_totals = [Amounts() for _ in months]
     total = Amounts()
     rows: list[FeeListRow] = []
@@ -421,17 +465,9 @@ async def get_fee_list(
                 _add_cell(amounts, cell)
         rows.append(row)
     rows.sort(key=lambda r: (r.section_name, r.name, r.admission_no))
-    return FeeList(
-        session_id=session_id,
-        session_name=session.name,
-        branch_name=cls.branch_name,
-        class_id=class_id,
-        class_name=cls.name,
-        months=months,
-        rows=rows,
-        month_totals=month_totals,
-        total=total,
-    )
+    report.months, report.month_totals = months, month_totals
+    report.rows, report.total = rows, total
+    return report
 
 
 # ---------------------------------------------------------------- CSV
@@ -447,28 +483,34 @@ def _rupees(minor: int) -> Decimal:
     return Decimal(minor).scaleb(-2)  # exact, always two decimals
 
 
-def _safe(value: Cell) -> str | int:
-    """Text that a spreadsheet would run as a formula gets a leading apostrophe."""
+FORMULA_STARTS = "=+-@\uff1d\uff0b\uff0d\uff20"  # and their full-width forms
+# categories that show as nothing: spaces, line breaks, controls, format characters
+INVISIBLE = {"Zs", "Zl", "Zp", "Cc", "Cf"}
+
+
+def _safe(value: Cell) -> str | int | Decimal:
+    """Text that a spreadsheet could run as a formula gets a leading apostrophe. Our own
+    numbers are left as numbers."""
     if value is None:
         return ""
-    if isinstance(value, Decimal):
-        return f"{value:.2f}"
-    if isinstance(value, str) and value:
-        first = value[0]
-        if first in "=+-@" or first < " " or "\x7f" <= first <= "\x9f":  # control
-            return "'" + value
+    if not isinstance(value, str) or not value or value[0].isalnum():  # most cells
+        return value
+    seen = next((c for c in value if unicodedata.category(c) not in INVISIBLE), "")
+    if unicodedata.category(value[0]) == "Cc" or (seen and seen in FORMULA_STARTS):
+        return "'" + value
     return value
 
 
 def _csv(filename: str, header: Sequence[str], rows: Iterable[Sequence[Cell]]) -> CsvResponse:
     out = io.StringIO()
     out.write("\ufeff")  # Excel reads Urdu names as UTF-8 only with a BOM
-    writer = csv.writer(out)
+    # every text is quoted, so a ";" cannot start a new cell where Excel splits on it
+    writer = csv.writer(out, quoting=csv.QUOTE_NONNUMERIC)
     writer.writerow(header)
     writer.writerows([_safe(v) for v in row] for row in rows)
     return CsvResponse(
         out.getvalue(),
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers={"Content-Disposition": f'attachment; filename="{filename}"', **NO_STORE},
     )
 
 
@@ -480,7 +522,12 @@ async def download_collection_report(
     date_to: DateTo,
 ) -> CsvResponse:
     """Every line of the range, then the net total."""
-    rows = await _payment_rows(db, access, date_from, date_to)
+    params = {**_range(access, date_from, date_to), "lim": None, "off": None}
+    rows = (await db.session.execute(text(_PAYMENTS), params)).all()
+    return await _off_loop(_collection_csv, f"collection-{date_from}-to-{date_to}.csv", rows)
+
+
+def _collection_csv(filename: str, rows: Sequence[Any]) -> CsvResponse:
     lines: list[list[Cell]] = [
         [
             r.local_at.date().isoformat(),
@@ -504,7 +551,7 @@ async def download_collection_report(
         "Date,Time,Receipt no,Type,Admission no,Student,Method,Reference,Cashier,Amount (Rs),"
         "Reverses receipt,Reason"
     )
-    return _csv(f"collection-{date_from}-to-{date_to}.csv", header.split(","), lines)
+    return _csv(filename, header.split(","), lines)
 
 
 @router.get("/month.csv", operation_id="downloadMonthSummary", response_class=CsvResponse)
@@ -535,7 +582,10 @@ async def download_fee_list(
 ) -> CsvResponse:
     """Per month: billed, paid, balance, status (empty when not billed)."""
     report = await get_fee_list(db, access, class_id, session_id)
+    return await _off_loop(_fee_list_csv, report)
 
+
+def _fee_list_csv(report: FeeList) -> CsvResponse:
     def money(a: Amounts) -> list[Cell]:
         return [_rupees(a.billed_minor), _rupees(a.paid_minor), _rupees(a.balance_minor)]
 
