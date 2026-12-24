@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Fragment } from "react";
 import { FeeProblem, Line, rupees } from "@/components/fee-desk/bits";
 import { PrintButton } from "@/components/fee-desk/print-button";
 import { ReasonForm } from "@/components/fee-desk/reason-form";
@@ -24,6 +25,16 @@ export async function ApiReceiptPage({ paymentId, repeat }: { paymentId: string;
   const p = r.data;
   const school = await getCurrentTenant();
   const reversal = p.reverses_payment_id !== null;
+  // The discounts inside each month paid for. The receipt stays complete without them.
+  const discounted = new Map(
+    await Promise.all(
+      p.allocations.map(async (a) => {
+        const d = await scall((c) => c.GET("/api/v1/fees/challans/{challan_id}", { params: { path: { challan_id: a.challan_id } }, cache: "no-store", signal: signal() }));
+        const lines = d.kind === "ok" ? d.data.items.filter((i) => i.adjustment_id) : [];
+        return [a.challan_id, d.kind === "ok" && lines.length > 0 ? { lines, total: d.data.total_minor } : null] as const;
+      }),
+    ),
+  );
 
   return (
     <div className="flex max-w-md flex-col gap-4">
@@ -68,9 +79,18 @@ export async function ApiReceiptPage({ paymentId, repeat }: { paymentId: string;
         </dl>
         {reversal ? <p className="break-words text-sm">{t("fees.reversalOf", { receipt: p.reverses_receipt_no ?? "", reason: p.reason ?? "" })}</p> : null}
         <dl className="flex flex-col gap-1 border-t pt-3">
-          {p.allocations.map((a) => (
-            <Line key={a.challan_id} label={`${formatMonth(a.period)} (${a.challan_no})`} value={formatRupees(a.amount_minor)} />
-          ))}
+          {p.allocations.map((a) => {
+            const d = discounted.get(a.challan_id);
+            return (
+              <Fragment key={a.challan_id}>
+                <Line label={`${formatMonth(a.period)} (${a.challan_no})`} value={formatRupees(a.amount_minor)} />
+                {d?.lines.map((l) => (
+                  <Line key={l.adjustment_id} label={t("fd.challan.discount", { head: l.description })} value={formatRupees(l.amount_minor)} />
+                ))}
+                {d ? <Line label={t("fd.receipt.monthTotal")} value={formatRupees(d.total)} /> : null}
+              </Fragment>
+            );
+          })}
           <Line label={reversal ? t("fd.receipt.amountReversed") : t("fd.receipt.amount")} value={formatRupees(p.amount_minor)} strong />
         </dl>
         <dl className="flex flex-col gap-1 border-t pt-3">

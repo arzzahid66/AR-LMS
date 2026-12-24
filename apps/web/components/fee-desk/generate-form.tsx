@@ -17,10 +17,41 @@ import { formatRupees } from "@/lib/money";
 type Named = { id: string; name: string };
 export type ClassChoice = Named & { sections: Named[]; extras: Named[] };
 
+type Planned = components["schemas"]["PlannedStudent"];
+
+function PlannedRow({ s }: { s: Planned }) {
+  const t = getT();
+  return (
+    <li className="flex flex-col gap-1 py-2">
+      <div className="flex justify-between gap-2">
+        <span className="min-w-0 break-words">
+          {s.name} · {s.admission_no}
+        </span>
+        <span className="shrink-0 text-end tabular-nums">
+          {s.state === "new" ? (
+            <>
+              <span className="block text-muted-foreground">{t("fd.gen.willCreate")}</span>
+              <span className="block font-semibold">{rupees(s.total_minor ?? 0)}</span>
+            </>
+          ) : (
+            <span className="text-muted-foreground">{t(s.state === "held" ? "fd.gen.held" : "fd.gen.has")}</span>
+          )}
+        </span>
+      </div>
+      {s.discounts?.map((d) => (
+        <p key={d.adjustment_id} className="text-xs">
+          {t("fd.gen.discountLine", { head: d.description, amount: rupees(d.amount_minor) })}
+        </p>
+      ))}
+      {s.state === "new" && s.total_minor === 0 ? <p className="text-xs font-medium">{t("fd.challan.nothing")}</p> : null}
+    </li>
+  );
+}
+
 type Step =
   | { kind: "edit" }
   | { kind: "preview"; input: GenerateInput; preview: components["schemas"]["Preview"] }
-  | { kind: "done"; period: string; created: number; skipped: number; total_minor: number };
+  | { kind: "done"; period: string; created: number; skipped: number; held: number; total_minor: number };
 
 /** Choose, preview, confirm. Changing anything means a new preview. */
 export function GenerateForm({ classes, today }: { classes: ClassChoice[]; today: string }) {
@@ -61,7 +92,7 @@ export function GenerateForm({ classes, today }: { classes: ClassChoice[]; today
   const confirm = (input: GenerateInput) =>
     run(async () => {
       const r = await generateChallans(input);
-      if (r.ok) setStep({ kind: "done", period: input.period, created: r.created, skipped: r.skipped, total_minor: r.total_minor });
+      if (r.ok) setStep({ kind: "done", period: input.period, created: r.created, skipped: r.skipped, held: r.held, total_minor: r.total_minor });
       else setError(r.error);
     });
 
@@ -72,6 +103,16 @@ export function GenerateForm({ classes, today }: { classes: ClassChoice[]; today
           {t("fd.gen.done", { created: String(step.created), total: rupees(step.total_minor) })}
         </p>
         {step.skipped > 0 ? <CardDescription>{t("fd.gen.skipped", { count: String(step.skipped) })}</CardDescription> : null}
+        {step.held > 0 ? (
+          <>
+            <p role="alert" className="rounded-md bg-warning px-3 py-2 text-sm text-warning-foreground">
+              {t("fd.gen.heldDone", { count: String(step.held) })}
+            </p>
+            <Link href="/admin/fees/discounts?tab=active" className={buttonVariants({ variant: "outline" })}>
+              {t("fd.gen.openDiscounts")}
+            </Link>
+          </>
+        ) : null}
         <Link href={`/admin/fees?period=${step.period}&class_id=${chosen.id}`} className={buttonVariants()}>
           {t("fd.gen.open")}
         </Link>
@@ -85,6 +126,8 @@ export function GenerateForm({ classes, today }: { classes: ClassChoice[]; today
   if (step.kind === "preview") {
     const p = step.preview;
     const section = chosen.sections.find((s) => s.id === step.input.section_id);
+    const held = p.students.filter((s) => s.state === "held");
+    const adjusted = held.length > 0 || p.students.some((s) => s.discounts?.length);
     return (
       <Card className="flex flex-col gap-3">
         <CardTitle>{t("fd.gen.previewTitle")}</CardTitle>
@@ -96,21 +139,32 @@ export function GenerateForm({ classes, today }: { classes: ClassChoice[]; today
           {p.items.map((i) => (
             <Line key={i.fee_head_id} label={i.description} value={formatRupees(i.amount_minor)} />
           ))}
-          <Line label={t("fd.gen.each")} value={formatRupees(p.challan_total_minor)} strong />
+          <Line label={t(adjusted ? "fd.gen.eachBefore" : "fd.gen.each")} value={formatRupees(p.challan_total_minor)} strong />
           <Line label={t("fd.gen.new")} value={String(p.new_count)} />
           <Line label={t("fd.gen.existing")} value={String(p.existing_count)} />
+          {held.length > 0 ? <Line label={t("fd.gen.heldCount")} value={String(held.length)} /> : null}
           <Line label={t("fees.total")} value={formatRupees(p.total_minor)} strong />
         </dl>
-        <details>
+        {held.length > 0 ? (
+          <div role="alert" className="flex flex-col gap-2 rounded-md bg-warning p-3 text-sm text-warning-foreground">
+            <p className="font-semibold">{t("fd.gen.heldTitle")}</p>
+            <p>{t("fd.gen.heldWhy")}</p>
+            <ul className="flex flex-col gap-1">
+              {held.map((s) => (
+                <li key={s.student_id}>
+                  <Link href={`/admin/fees/discounts?student=${s.student_id}`} className="inline-flex min-h-11 items-center break-words font-medium underline">
+                    {t("fd.gen.heldStudent", { name: s.name, heads: (s.held_heads ?? []).join(", ") })}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        <details open={adjusted}>
           <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium underline">{t("fd.gen.students")}</summary>
           <ul className="divide-y text-sm">
             {p.students.map((s) => (
-              <li key={s.student_id} className="flex justify-between gap-2 py-1">
-                <span className="min-w-0 break-words">
-                  {s.name} · {s.admission_no}
-                </span>
-                <span className="shrink-0 text-muted-foreground">{s.state === "new" ? t("fd.gen.willCreate") : t("fd.gen.has")}</span>
-              </li>
+              <PlannedRow key={s.student_id} s={s} />
             ))}
           </ul>
         </details>
@@ -121,7 +175,7 @@ export function GenerateForm({ classes, today }: { classes: ClassChoice[]; today
           </Button>
         ) : (
           <p role="status" className="text-sm font-medium">
-            {t("fd.gen.nothing")}
+            {t(held.length > 0 ? "fd.gen.nothingHeld" : "fd.gen.nothing")}
           </p>
         )}
         <Button type="button" variant="outline" disabled={pending} onClick={() => setStep({ kind: "edit" })}>

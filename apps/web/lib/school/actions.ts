@@ -8,7 +8,7 @@ import { getT } from "@/lib/i18n";
 import { isForwardedAction, isPlatformRequest } from "@/lib/platform/request";
 import { UUID_RE, scall, signal, type SResult } from "@/lib/school/api";
 import { schoolErrorKey } from "@/lib/school/errors";
-import { roleKeyFromName } from "@/lib/school/permissions";
+import { roleKeyFromName, submittedPermissions } from "@/lib/school/permissions";
 import { branchSchema, renameRoleSchema, roleSchema, sessionSchema, userSchema } from "@/lib/school/schemas";
 import { generateTempPassword } from "@/lib/school/temp-password";
 import { isApiMode } from "@/lib/tenant";
@@ -159,7 +159,7 @@ export async function setRolePermissions(_prev: AuthFormState, formData: FormDat
   await requireApiMode();
   const id = asId(field(formData, "role_id"));
   if (!id) return { error: getT()("sch.err.generic") };
-  const permissions = formData.getAll("perm").filter((v): v is string => typeof v === "string" && /^[a-z]+\.(view|manage|reverse)$/.test(v));
+  const permissions = submittedPermissions(formData.getAll("perm"));
   const r = await scall((c) =>
     c.PUT("/api/v1/roles/{role_id}/permissions", { params: { path: { role_id: id } }, body: { permissions }, signal: signal() }),
   );

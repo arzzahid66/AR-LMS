@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { getT } from "@/lib/i18n";
 import { schoolErrorKey } from "./errors";
-import { branchChoices, can, groupPermissions, roleKeyFromName, settingsItems } from "./permissions";
+import { branchChoices, can, extraPermissions, groupPermissions, submittedPermissions, roleKeyFromName, settingsItems } from "./permissions";
 import { branchSchema, roleSchema, sessionSchema, userSchema } from "./schemas";
 import { generateTempPassword } from "./temp-password";
 
@@ -21,6 +21,17 @@ describe("groupPermissions", () => {
     expect(rows.map((r) => r.area)).toEqual(["users", "fees"]);
     expect(rows[0]).toMatchObject({ view: "users.view", manage: "users.manage" });
     expect(rows[1].manage).toBeUndefined();
+  });
+});
+
+describe("other permissions", () => {
+  const keys = ["fees.view", "fees.reverse", "fees.waive", "fees.approve", "library.export"];
+  it("every key that is not view or manage gets its own box, known or not", () => {
+    expect(extraPermissions(keys).map((x) => x.key)).toEqual(["fees.reverse", "fees.waive", "fees.approve", "library.export"]);
+    expect(extraPermissions(keys).at(-1)).toMatchObject({ area: "library", action: "export", actionKey: null });
+  });
+  it("saving sends every ticked key, whatever its action", () => {
+    expect(submittedPermissions([...keys, "fees.view", ""])).toEqual(keys);
   });
 });
 

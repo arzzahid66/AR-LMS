@@ -115,7 +115,7 @@ export async function previewChallans(input: GenerateInput): Promise<PreviewResu
   return r.kind === "ok" ? { ok: true, preview: r.data } : { ok: false, error: feeMessage(r) };
 }
 
-export type GenerateResult = { ok: true; created: number; skipped: number; total_minor: number } | { ok: false; error: string };
+export type GenerateResult = { ok: true; created: number; skipped: number; held: number; total_minor: number } | { ok: false; error: string };
 export async function generateChallans(input: GenerateInput): Promise<GenerateResult> {
   await requireApiMode();
   const parsed = generateSchema.safeParse(input);
@@ -123,7 +123,7 @@ export async function generateChallans(input: GenerateInput): Promise<GenerateRe
   const r = await scall((c) => c.POST("/api/v1/fees/challans/generate", { body: parsed.data, signal: signal() }));
   if (r.kind !== "ok") return { ok: false, error: feeMessage(r) };
   refresh();
-  return { ok: true, created: r.data.created, skipped: r.data.skipped_existing, total_minor: r.data.total_minor };
+  return { ok: true, created: r.data.created, skipped: r.data.skipped_existing, held: r.data.held_count, total_minor: r.data.total_minor };
 }
 
 const reasonSchema = z.string().trim().min(1).max(500);

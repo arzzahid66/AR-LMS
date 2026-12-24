@@ -263,7 +263,7 @@ test("two parts, cash then bank: oldest month first, same figures on receipt, hi
   await line(page, "Total balance", "Rs 3,900.01");
   await line(page, "Of which, earlier months unpaid", "Rs 0");
   await page.goto(`/admin/fees/challans/${current.id}`);
-  await line(page, /^Total$/, "Rs 4,000.01");
+  await line(page, /This month's total/, "Rs 4,000.01");
   await line(page, "Paid (from payments)", "Rs 100");
   await line(page, /^Balance$/, "Rs 3,900.01");
 
@@ -425,7 +425,7 @@ test("changing the class fees after issue leaves issued challans alone", async (
   await signIn(page, "accountant");
   const old = (await history(request, "race")).challans.find((c) => c.period === thisMonth)!;
   await page.goto(`/admin/fees/challans/${old.id}`);
-  await line(page, /^Total$/, rs(CUR));
+  await line(page, /This month's total/, rs(CUR));
   await line(page, TUITION, "Rs 3,333.33");
   await expect(main(page)).not.toContainText(`${TUITION} new`);
   await generateOnScreen(page, nextMonth, null); // preview only

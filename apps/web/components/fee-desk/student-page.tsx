@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChallanCard, FeeProblem, Line } from "@/components/fee-desk/bits";
+import { StudentDiscounts } from "@/components/fee-desk/student-discounts";
 import { NoAccess, PageHeader, Pill, RowLink } from "@/components/school/bits";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardDescription } from "@/components/ui/card";
@@ -43,6 +44,8 @@ export async function ApiStudentFeesPage({ studentId }: { studentId: string }) {
           {t("fees.collect")}
         </Link>
       ) : null}
+
+      <StudentDiscounts student={s} me={me} />
 
       <h2 className="text-lg font-semibold">{t("fd.challans.title")}</h2>
       {s.challans.length === 0 ? (

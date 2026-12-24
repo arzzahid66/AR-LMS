@@ -14,11 +14,11 @@ export { Line, rupees } from "@/components/fee-desk/line";
 type ChallanRow = components["schemas"]["ChallanRow"];
 
 /** Status and overdue exactly as the API says. */
-export function ChallanPills({ status, overdue }: Pick<ChallanRow, "status" | "overdue">) {
+export function ChallanPills({ status, overdue, total_minor }: Pick<ChallanRow, "status" | "overdue" | "total_minor">) {
   const t = getT();
   return (
     <span className="flex shrink-0 flex-wrap gap-1">
-      <Pill tone={status === "paid" ? "good" : status === "partial" ? "warn" : "muted"}>{t(`fd.status.${status}`)}</Pill>
+      <Pill tone={status === "paid" ? "good" : status === "partial" ? "warn" : "muted"}>{status === "paid" && total_minor === 0 ? t("fd.status.nothing") : t(`fd.status.${status}`)}</Pill>
       {overdue ? <Pill tone="warn">{t("fd.overdue")}</Pill> : null}
     </span>
   );
@@ -30,7 +30,7 @@ export function ChallanCard({ challan, showStudent }: { challan: ChallanRow; sho
     <Link href={`/admin/fees/challans/${challan.id}`} className="flex flex-col gap-1 rounded-xl border bg-card p-3 shadow-sm hover:bg-muted">
       <span className="flex flex-wrap items-center justify-between gap-2">
         <span className="min-w-0 break-words font-semibold">{showStudent ? challan.student_name : formatMonth(challan.period)}</span>
-        <ChallanPills status={challan.status} overdue={challan.overdue} />
+        <ChallanPills status={challan.status} overdue={challan.overdue} total_minor={challan.total_minor} />
       </span>
       <span className="break-words text-xs text-muted-foreground">
         {challan.challan_no}

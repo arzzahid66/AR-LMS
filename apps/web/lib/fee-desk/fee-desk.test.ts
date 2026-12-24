@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { groupPermissions } from "@/lib/school/permissions";
+import { extraPermissions, groupPermissions } from "@/lib/school/permissions";
 import { amountInput, readAmount } from "./amount";
 import { clearAllAttempts, clearAttempt, hasAttempt, keepAttempt, newKey, parseAttempt, readAttempt } from "./attempt";
 
@@ -118,9 +118,9 @@ describe("stored attempt", () => {
 });
 
 describe("role editor", () => {
-  it("keeps fees.reverse beside view and manage", () => {
-    expect(groupPermissions(["fees.view", "fees.manage", "fees.reverse"])).toEqual([
-      { area: "fees", labelKey: "sch.area.fees", view: "fees.view", manage: "fees.manage", reverse: "fees.reverse" },
-    ]);
+  it("keeps every fee right: two columns, the rest as their own boxes", () => {
+    const keys = ["fees.view", "fees.manage", "fees.reverse", "fees.waive", "fees.approve"];
+    expect(groupPermissions(keys)).toEqual([{ area: "fees", labelKey: "sch.area.fees", view: "fees.view", manage: "fees.manage" }]);
+    expect(extraPermissions(keys).map((x) => x.key)).toEqual(["fees.reverse", "fees.waive", "fees.approve"]);
   });
 });

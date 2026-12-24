@@ -8,15 +8,16 @@ import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { initialAuthState } from "@/lib/auth/form-state";
 import { getT } from "@/lib/i18n";
 import { setRolePermissions } from "@/lib/school/actions";
-import { groupPermissions } from "@/lib/school/permissions";
+import { extraPermissions, groupPermissions } from "@/lib/school/permissions";
 
-/** View / Manage (and Reverse, for fees) checkboxes per area. `readOnly` shows the same grid without a save button (admin role, no manage right). */
+/** View / Manage checkboxes per area, then one box for every other right. `readOnly` shows the same grid without a save button (admin role, no manage right). */
 export function PermissionMatrix({ roleId, catalog, granted, readOnly }: { roleId: string; catalog: string[]; granted: string[]; readOnly: boolean }) {
   const t = getT();
   const [state, formAction, pending] = useActionState(setRolePermissions, initialAuthState);
   const rows = groupPermissions(catalog);
   const has = new Set(granted);
-  const reversible = rows.some((row) => row.reverse);
+  const extras = extraPermissions(catalog);
+  const unshown = granted.filter((key) => !catalog.includes(key)); // kept on save as they are
   const cell = (key: string | undefined, label: string) =>
     key ? (
       <label className="flex min-h-11 min-w-11 items-center justify-center" aria-label={label}>
@@ -40,11 +41,6 @@ export function PermissionMatrix({ roleId, catalog, granted, readOnly }: { roleI
               <th scope="col" className="px-1 text-center font-medium">
                 {t("sch.perm.manage")}
               </th>
-              {reversible ? (
-                <th scope="col" className="px-1 text-center font-medium">
-                  {t("sch.perm.reverse")}
-                </th>
-              ) : null}
             </tr>
           </thead>
           <tbody>
@@ -57,12 +53,25 @@ export function PermissionMatrix({ roleId, catalog, granted, readOnly }: { roleI
                   </th>
                   <td className="text-center">{cell(row.view, `${name}: ${t("sch.perm.view")}`)}</td>
                   <td className="text-center">{cell(row.manage, `${name}: ${t("sch.perm.manage")}`)}</td>
-                  {reversible ? <td className="text-center">{cell(row.reverse, `${name}: ${t("sch.perm.reverse")}`)}</td> : null}
                 </tr>
               );
             })}
           </tbody>
         </table>
+        {extras.length > 0 ? (
+          <fieldset className="flex flex-col border-t pt-2">
+            <legend className="text-sm font-medium text-muted-foreground">{t("sch.perm.other")}</legend>
+            {extras.map((x) => (
+              <label key={x.key} className="flex min-h-11 items-center gap-3 text-sm">
+                <input type="checkbox" name="perm" value={x.key} defaultChecked={has.has(x.key)} disabled={readOnly} className="size-5 shrink-0" />
+                <span className="min-w-0 break-words">
+                  {x.areaKey ? t(x.areaKey) : x.area}: {x.actionKey ? t(x.actionKey) : x.action}
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        ) : null}
+        {readOnly ? null : unshown.map((key) => <input key={key} type="hidden" name="perm" value={key} />)}
         {readOnly ? null : (
           <>
             <FormAlert message={state.error} />

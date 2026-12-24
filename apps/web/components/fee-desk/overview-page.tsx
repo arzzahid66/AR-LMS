@@ -34,6 +34,10 @@ export async function ApiFeesPage({ params }: { params: OverviewParams }) {
   if (today.kind !== "ok") return <FeeProblem result={today} />;
   if (list.kind !== "ok") return <FeeProblem result={list} />;
   const manage = can(me.permissions, "fees.manage");
+  // Approvers see how many requests wait for them.
+  const waiting = can(me.permissions, "fees.approve")
+    ? await scall((c) => c.GET("/api/v1/fees/discounts", { ...get, params: { query: { status: "pending", page_size: 1 } } }))
+    : null;
   const { items, total, page_size } = list.data;
   const pages = Math.max(Math.ceil(total / page_size), 1);
   const filtered = Boolean(period || classId || status || overdue || q);
@@ -62,6 +66,9 @@ export async function ApiFeesPage({ params }: { params: OverviewParams }) {
         </Link>
         <Link href="/admin/fees/setup" className={buttonVariants({ variant: "outline" })}>
           {t("fd.setup.title")}
+        </Link>
+        <Link href="/admin/fees/discounts" className={buttonVariants({ variant: "outline" })}>
+          {waiting?.kind === "ok" && waiting.data.pending_count > 0 ? t("fd.disc.linkCount", { count: String(waiting.data.pending_count) }) : t("fd.disc.title")}
         </Link>
       </div>
 

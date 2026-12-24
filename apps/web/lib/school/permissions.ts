@@ -38,19 +38,42 @@ const AREA_LABELS: Record<string, MessageKey> = {
   announcements: "sch.area.announcements",
 };
 
-export type PermissionRow = { area: string; labelKey: MessageKey | null; view?: string; manage?: string; reverse?: string };
+export type PermissionRow = { area: string; labelKey: MessageKey | null; view?: string; manage?: string };
+export type ExtraPermission = { key: string; areaKey: MessageKey | null; area: string; actionKey: MessageKey | null; action: string };
 
-/** `users.view` + `users.manage` -> one row per area (catalog order); `fees.reverse` is its own column. Unknown actions are ignored. */
+const ACTION_LABELS: Record<string, MessageKey> = {
+  "fees.reverse": "sch.perm.fees.reverse",
+  "fees.waive": "sch.perm.fees.waive",
+  "fees.approve": "sch.perm.fees.approve",
+};
+
+/** `users.view` + `users.manage` -> one row per area (catalog order). Every other key is in `extraPermissions`. */
 export function groupPermissions(keys: readonly string[]): PermissionRow[] {
   const rows = new Map<string, PermissionRow>();
   for (const key of keys) {
     const [area, action] = key.split(".");
-    if (!area || (action !== "view" && action !== "manage" && action !== "reverse")) continue;
+    if (!area || (action !== "view" && action !== "manage")) continue;
     const row = rows.get(area) ?? { area, labelKey: AREA_LABELS[area] ?? null };
     row[action] = key;
     rows.set(area, row);
   }
   return [...rows.values()];
+}
+
+/** Keys that are not view / manage, including ones this screen has never heard of: each gets its own box. */
+export function extraPermissions(keys: readonly string[]): ExtraPermission[] {
+  return keys
+    .filter((key) => !/^[^.]+\.(view|manage)$/.test(key))
+    .map((key) => {
+      const [area = key, ...rest] = key.split(".");
+      return { key, area, areaKey: AREA_LABELS[area] ?? null, action: rest.join(".") || key, actionKey: ACTION_LABELS[key] ?? null };
+    });
+}
+
+/** The keys a saved permission form sends. Nothing is filtered by a list of known actions: the API
+ *  refuses a key it does not have, which is better than silently taking it off the role. */
+export function submittedPermissions(values: readonly unknown[]): string[] {
+  return [...new Set(values.filter((v): v is string => typeof v === "string" && v !== ""))];
 }
 
 /** Branches a picker may offer. `allowed` null = the user has all-branch scope. */

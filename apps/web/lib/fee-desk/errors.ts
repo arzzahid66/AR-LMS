@@ -14,6 +14,13 @@ const KNOWN: Record<string, MessageKey> = {
   "due date is before the issue date": "fd.err.dueDate",
   "no current academic session is set": "fd.err.noSession",
   "a fee head with this name already exists": "fd.err.headExists",
+  "another discount of this fee head already covers these months": "fd.err.discountOverlap",
+  "you cannot decide your own request": "fd.err.ownRequest",
+  "this discount is already approved": "fd.err.discountChanged",
+  "this discount is already rejected": "fd.err.discountChanged",
+  "this discount is already ended": "fd.err.discountChanged",
+  "a discount that is rejected cannot be ended": "fd.err.discountChanged",
+  "a discount that is ended cannot be ended": "fd.err.discountChanged",
   "an extra head must be active, not monthly and have a fee for this class": "fd.err.extraHead",
 };
 
