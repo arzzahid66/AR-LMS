@@ -13,6 +13,12 @@ export const SETTINGS_ITEMS: readonly SettingsItem[] = [
   { section: "sessions", perm: "sessions.view", titleKey: "sch.sessions.title", descKey: "sch.sessions.desc" },
 ];
 
+/** Where "Attendance" leads: the office day view for `academics.manage`, else own classes. Null = no menu. */
+export function attendanceHref(permissions: readonly string[]): string | null {
+  if (!can(permissions, "attendance.view")) return null;
+  return can(permissions, "academics.manage") ? "/admin/attendance" : "/teacher";
+}
+
 /** Settings areas this user may open (hidden when the `<area>.view` permission is missing). */
 export function settingsItems(permissions: readonly string[]): SettingsItem[] {
   return SETTINGS_ITEMS.filter((item) => can(permissions, item.perm));

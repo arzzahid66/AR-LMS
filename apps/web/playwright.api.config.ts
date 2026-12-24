@@ -5,7 +5,7 @@ import { defineConfig, devices } from "@playwright/test";
 // (docs/handoffs/0b-api-client.md, m1-auth.md). e2e-api/auth-api.spec.ts changes dev users' passwords:
 // reset them afterwards as described in docs/handoffs/m1-auth.md (## Frontend).
 // Run: `pnpm --filter web e2e:api` (builds, then starts next on :3200 with API_URL + FSS_DEV_TENANT_HEADER=1 + FSS_ENV=local).
-const PORT = 3200;
+const PORT = Number(process.env.PORT ?? 3200); // PORT=3210 when 3200 is taken by another app
 
 export default defineConfig({
   testDir: "./e2e-api",

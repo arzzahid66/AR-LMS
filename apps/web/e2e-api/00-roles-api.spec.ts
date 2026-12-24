@@ -182,27 +182,33 @@ test("teacher and parent only get what their role allows", async ({ request }) =
 
 test("academic sessions keep exactly one current; bad dates and duplicate input handled", async ({ request }) => {
   const p = await login(request, S, "principal");
-  const mk = async (name: string, cur: boolean) =>
-    post(request, S, p, "/academic-sessions", { name, starts_on: "2031-04-01", ends_on: "2032-03-31", is_current: cur });
-  const s1 = await (await mk(`QA ${RUN} one`, true)).json();
-  const s2 = await (await mk(`QA ${RUN} two`, false)).json();
-  expect((await post(request, S, p, `/academic-sessions/${s2.id}/set-current`)).status()).toBeLessThan(300);
-  // double-click: concurrent set-current
-  const both = await Promise.all([
-    post(request, S, p, `/academic-sessions/${s1.id}/set-current`),
-    post(request, S, p, `/academic-sessions/${s1.id}/set-current`),
-  ]);
-  for (const r of both) expect(r.status()).toBeLessThan(500);
-  const list = (await (await get(request, S, p, "/academic-sessions")).json()) as Json[];
-  expect(list.filter((s) => s.is_current).length).toBe(1);
-  expect(list.find((s) => s.is_current)!.id).toBe(s1.id);
-  const bad = await post(request, S, p, "/academic-sessions", { name: "Bad", starts_on: "2032-04-01", ends_on: "2031-03-31" });
-  expect(bad.status()).toBeGreaterThanOrEqual(400);
-  expect(bad.status()).toBeLessThan(500);
-  // other school's list is separate
-  const c = await login(request, "city-grammar", "principal");
-  const lc = (await (await get(request, "city-grammar", c, "/academic-sessions")).json()) as Json[];
-  expect(lc.some((s) => s.id === s1.id)).toBe(false);
+  // Later specs (attendance) need the school's own session current again, even if this test fails.
+  const before = ((await (await get(request, S, p, "/academic-sessions")).json()) as Json[]).find((s) => s.is_current);
+  try {
+    const mk = async (name: string, cur: boolean) =>
+      post(request, S, p, "/academic-sessions", { name, starts_on: "2031-04-01", ends_on: "2032-03-31", is_current: cur });
+    const s1 = await (await mk(`QA ${RUN} one`, true)).json();
+    const s2 = await (await mk(`QA ${RUN} two`, false)).json();
+    expect((await post(request, S, p, `/academic-sessions/${s2.id}/set-current`)).status()).toBeLessThan(300);
+    // double-click: concurrent set-current
+    const both = await Promise.all([
+      post(request, S, p, `/academic-sessions/${s1.id}/set-current`),
+      post(request, S, p, `/academic-sessions/${s1.id}/set-current`),
+    ]);
+    for (const r of both) expect(r.status()).toBeLessThan(500);
+    const list = (await (await get(request, S, p, "/academic-sessions")).json()) as Json[];
+    expect(list.filter((s) => s.is_current).length).toBe(1);
+    expect(list.find((s) => s.is_current)!.id).toBe(s1.id);
+    const bad = await post(request, S, p, "/academic-sessions", { name: "Bad", starts_on: "2032-04-01", ends_on: "2031-03-31" });
+    expect(bad.status()).toBeGreaterThanOrEqual(400);
+    expect(bad.status()).toBeLessThan(500);
+    // other school's list is separate
+    const c = await login(request, "city-grammar", "principal");
+    const lc = (await (await get(request, "city-grammar", c, "/academic-sessions")).json()) as Json[];
+    expect(lc.some((s) => s.id === s1.id)).toBe(false);
+  } finally {
+    if (before) expect((await post(request, S, p, `/academic-sessions/${before.id}/set-current`)).status()).toBeLessThan(300);
+  }
 });
 
 test("edge input: long and Urdu names, empty lists, double-click create", async ({ request }) => {

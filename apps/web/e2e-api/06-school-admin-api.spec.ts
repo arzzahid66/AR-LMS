@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
 // M1 slice 5: school admin screens (users, roles, branches, academic sessions) against the real API.
 // The admin creates a branch, a role, a session and a user with that role; other roles see only what they may;
@@ -22,6 +22,29 @@ async function signIn(page: Page, slug: string, username: string) {
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/home$/);
 }
+
+// This file makes a test session current: put the school's own one back afterwards (also after a failure),
+// or every date-based screen (attendance) stops working.
+let previousSession: string | undefined;
+async function sessions(request: APIRequestContext) {
+  const res = await request.post(`${API}/api/v1/auth/login`, { headers: { "X-Tenant": "al-noor" }, data: { username: "admin", password: PW } });
+  const headers = { "X-Tenant": "al-noor", Authorization: `Bearer ${(await res.json()).access_token}` };
+  const list = (await (await request.get(`${API}/api/v1/academic-sessions`, { headers })).json()) as { id: string; is_current: boolean }[];
+  return { headers, current: list.find((s) => s.is_current)?.id };
+}
+test.beforeAll(async ({ playwright }) => {
+  const request = await playwright.request.newContext();
+  previousSession = (await sessions(request)).current;
+  await request.dispose();
+});
+test.afterAll(async ({ playwright }) => {
+  if (!previousSession) return;
+  const request = await playwright.request.newContext();
+  const { headers } = await sessions(request);
+  const res = await request.post(`${API}/api/v1/academic-sessions/${previousSession}/set-current`, { headers });
+  expect(res.ok()).toBe(true);
+  await request.dispose();
+});
 
 const noHScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 const main = (page: Page) => page.locator("main");

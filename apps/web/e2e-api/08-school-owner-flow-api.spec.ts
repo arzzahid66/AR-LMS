@@ -70,7 +70,7 @@ test("admin disables the user: login refused; enables: login works", async ({ pa
   await expect(page.getByRole("button", { name: "Enable user" })).toBeVisible();
   expect(await apiLogin(request, NEW_PW)).not.toBe(200);
   const p2 = await page.context().browser()!.newPage();
-  await p2.goto("http://localhost:3200/login?school=al-noor");
+  await p2.goto(`http://localhost:${process.env.PORT ?? 3200}/login?school=al-noor`);
   await p2.getByLabel("Username").fill(USER);
   await p2.getByLabel("Password", { exact: true }).fill(NEW_PW);
   await p2.getByRole("button", { name: "Sign in" }).click();
