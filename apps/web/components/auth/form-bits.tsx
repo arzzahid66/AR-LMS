@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState, type FormEvent, type InputHTMLAttributes } from "react";
+import { useActionState, useEffect, useRef, useState, type FormEvent, type InputHTMLAttributes } from "react";
 import type { z } from "zod";
 import { FormField, fieldAria } from "@/components/ui/form-field";
 import { fieldClass } from "@/components/ui/field";
@@ -45,9 +45,14 @@ export function AuthInput({
 }
 
 export function FormAlert({ message }: { message?: string }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  // It appears above the button that was tapped and can end up under the edge of a small screen.
+  useEffect(() => {
+    ref.current?.scrollIntoView({ block: "nearest" }); // braces: never return its value as a cleanup
+  }, [message]);
   if (!message) return null;
   return (
-    <p role="alert" className="rounded-md border border-danger-foreground/30 bg-danger px-3 py-2 text-sm text-danger-foreground">
+    <p ref={ref} role="alert" className="rounded-md border border-danger-foreground/30 bg-danger px-3 py-2 text-sm text-danger-foreground">
       {message}
     </p>
   );

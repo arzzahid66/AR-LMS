@@ -13,7 +13,8 @@ const refuse = (status: number) => new Response(null, { status, headers: NO_STOR
 export async function GET(request: NextRequest, { params }: { params: Promise<{ kind: string }> }) {
   if (!isApiMode()) return refuse(404);
   // Making a PDF is slow work: another website must not be able to start it in the user's name.
-  if (request.headers.get("sec-fetch-site") === "cross-site") return refuse(403);
+  // Not even another school's subdomain ("same-site"). Old browsers send no header.
+  if (!["same-origin", "none", null].includes(request.headers.get("sec-fetch-site"))) return refuse(403);
   const { kind } = await params;
   const target = readPdfTarget(kind, request.nextUrl.searchParams);
   if (!target) return refuse(404);

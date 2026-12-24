@@ -17,6 +17,13 @@ export function PdfButton({ target, label, variant = "outline" }: { target: PdfT
   const busy = useRef(false); // a second tap before the button is redrawn must not start a second file
   const url = state.kind === "ready" ? state.url : null;
   useEffect(() => () => (url ? URL.revokeObjectURL(url) : undefined), [url]);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (state.kind === "idle") return;
+    // What the button says is under it: bring it up on a small phone. The disabled button also drops the focus.
+    if (document.activeElement === document.body) box.current?.querySelector("button")?.focus({ preventScroll: true });
+    box.current?.scrollIntoView({ block: "nearest" });
+  }, [state.kind]);
 
   const run = async () => {
     if (busy.current) return;
@@ -45,7 +52,7 @@ export function PdfButton({ target, label, variant = "outline" }: { target: PdfT
 
   const working = state.kind === "working";
   return (
-    <div className="flex flex-col gap-2 print:hidden">
+    <div ref={box} className="flex scroll-my-2 flex-col gap-2 print:hidden">
       <Button type="button" variant={variant} disabled={working} aria-busy={working} onClick={run}>
         {working ? <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> : null}
         {working ? t("pdf.working") : label}

@@ -4,7 +4,7 @@
 - **Branch:** feature/m4-fees-pdf (worktree), merged by the lead into feature/m4-fees
 - **Feature flag:** module `fees`
 - **Goal (one line):** the office prints or sends a proper challan as a PDF: one student, a whole class at once, or one family slip with all brothers and sisters.
-- **Status:** backend ☑ · security ☐ · frontend ☐ · pwa-mobile ☐ · qa ☐ · owner ☐
+- **Status:** backend ☑ · security ☐ · frontend ☐ · pwa-mobile ☑ · qa ☐ · owner ☐
 
 ## Scope (lead, 2026-12-24)
 RULES R4, R5.4 (school branding on PDFs), R6 (WeasyPrint), R10.5 (current docs first). (A) = lead assumption, the owner can overrule it.
@@ -61,3 +61,14 @@ Run: `docker build apps/api`; `tests/test_fees_pdf.py`. TS client not regenerate
 - Not tested: real phone, installed PWA, iOS Safari saving; 429 and real 503 from the renderer (only simulated); a class near 100.
 - **pwa-mobile:** save/open on Android and iOS, both in the browser and installed; long wait with the screen locking.
 - Shared data (city-grammar): each run of 22 adds a "Pdf <run>" class (4 students, 2 months, a waiver, a payment, a void) and a teacher `e2e-qa22-<run>`. Fees left off; al-noor read only.
+
+## PWA / Mobile
+**Verdict: PASS** (after the fixes below). 360x640, 390, 768, 1280, left-to-right and right-to-left, plus a Playwright MCP pass at 360. Also covers "Frontend (fix B1-B3, R1)" of the discounts handoff.
+- **Checked:** Download PDF, Family slip, class print (list and generate): slow line, second tap, 503/504, lost line, ready + "Save the PDF", no new tab; no-answer messages on void, reverse, setup, generate; receipt with discount and earlier payment (screen, one A4 page).
+- **Fixed:** what the PDF button said was below the fold, so a tap seemed to do nothing, and focus was lost (`pdf-button.tsx`). The no-answer message on void/reverse/setup was cut off at the bottom edge: `FormAlert` (`auth/form-bits.tsx`, shared by every form) now scrolls itself into view.
+- **PDF page at A4:** readable, three copies clear, Urdu joined and right-to-left. Minor, fss-backend: the Urdu name is smaller and lighter than English ones (no bold, small Naskh). No logo here (`LOGO_BASE_URL` unset, as noted above).
+- **Not tested:** real phone, installed PWA, iOS saving, screen lock during a long class file, a real 503/429, the 150 s client time-out.
+- **Run:** `PORT=3210 pnpm --filter web e2e:api` 15, 16, 18, 19, 20, 21, 22: 57 passed, 1 failed, 1 not run; 16 alone again 6/6. The failure was 16's slow-line save taking over 5 s (button still "Saving…"). eslint, tsc clean; vitest 145 passed. Auth, school and student specs not run after the `FormAlert` change (QA).
+- **Failed runs while working:** spec 20, four times: the two fold defects, a crash from my first `FormAlert` effect (fixed), a wrong receipt in the new test.
+- **Screens:** `docs/handoffs/screens/m4-fees-pdf/`. Spec 20 now has 10 tests (PDF, no connection, receipt).
+- **Dev data (city-grammar):** "Mobile Screens" gained a Rs 100 payment; specs added their usual rows. Fees off; al-noor only read.

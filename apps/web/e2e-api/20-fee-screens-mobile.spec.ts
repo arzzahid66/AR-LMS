@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type BrowserContext, type Locator, type Page } from "@playwright/test";
 
 // M4 discounts and reports, phone pass: layout at 4 widths (also right-to-left), what is on screen after an
 // action on a 360x640 phone, dropped connection, focus, print. Money is written only in city-grammar, on one
@@ -31,6 +31,7 @@ let heldMonth = ""; // the last month of the session: the Urdu-named student is 
 let lastDay = "";
 let challan = "";
 let receipt = "";
+let paidTwice = ""; // a receipt for a month that already had a payment
 let limitBefore = 0;
 let restoreFees: (() => Promise<void>) | null = null;
 let console_: APIRequestContext | null = null;
@@ -155,7 +156,13 @@ test.beforeAll(async ({ playwright }) => {
     fees = await api("GET", `/fees/students/${student}`);
   }
   challan = fees.challans.find((c) => c.period === months[11] && c.status !== "void")!.id;
-  receipt = fees.payments.find((p) => !p.reverses_payment_id)!.id;
+  if (fees.payments.filter((p) => !p.reverses_payment_id).length < 2) {
+    await call(r, tokens.accountant, "POST", "/fees/payments", { student_id: student, amount_minor: 10000, method: "cash", idempotency_key: crypto.randomUUID() });
+    fees = await api("GET", `/fees/students/${student}`);
+  }
+  const paid = fees.payments.filter((p) => !p.reverses_payment_id);
+  receipt = paid.at(-1)!.id;
+  paidTwice = paid[0]!.id;
   await clearExtra(r);
   await r.dispose();
 });
@@ -192,7 +199,7 @@ const audit = (page: Page) =>
     return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, small: [...new Set(small)].slice(0, 8) };
   });
 const fine = { overflow: 0, small: [] };
-const snap = async (page: Page, set: "discounts" | "reports", name: string) => {
+const snap = async (page: Page, set: "discounts" | "reports" | "pdf", name: string) => {
   if (process.env.SHOTS) await page.screenshot({ path: `../../docs/handoffs/screens/m4-fees-${set}/${name}.png` });
 };
 /** Every width, left-to-right and right-to-left (Urdu). */
@@ -401,4 +408,147 @@ test("role editor with the other rights on a phone (al-noor, nothing saved)", as
   await visit(page, `/admin/settings/roles/${roles.find((r) => r.key === "accountant")!.id}`);
   await page.getByRole("checkbox", { name: "Fees: Approve discounts" }).scrollIntoViewIfNeeded();
   await snap(page, "discounts", "role-other-rights-360");
+});
+
+/** Puts the button at the bottom edge of the screen, where a thumb finds it, and taps. */
+async function tapLow(button: Locator) {
+  await button.evaluate((el) => el.scrollIntoView({ block: "end" }));
+  await button.click();
+}
+const answer = (page: Page, status: number, wait = 0) =>
+  page.route("**/admin/fees/pdf/**", async (route) => {
+    if (wait) await new Promise((done) => setTimeout(done, wait));
+    await route.fulfill({ status });
+  });
+
+/** One PDF button: slow line, second tap, refusals, lost line, then the real file. Everything said is on screen. */
+async function pdfButton(page: Page, context: BrowserContext, name: string) {
+  await page.setViewportSize(SMALL);
+  const button = main(page).getByRole("button", { name });
+  const alert = main(page).getByRole("alert").filter({ hasText: /PDF|print|long|connection/ });
+  const url = page.url();
+  const tabs = context.pages().length;
+  let asked = 0;
+  page.on("request", (r) => (asked += r.url().includes("/admin/fees/pdf/") ? 1 : 0));
+  await answer(page, 503, 5000);
+  await button.evaluate((el) => el.scrollIntoView({ block: "end" }));
+  await button.dblclick();
+  const busy = main(page).getByRole("button", { name: /^Making the PDF/ });
+  await expect(busy).toBeDisabled();
+  await seen(busy, main(page).getByText("Please stay on this page", { exact: false }));
+  await expect(alert).toContainText("busy or not available", { timeout: 15_000 });
+  await seen(alert);
+  expect(asked, "a second tap starts no second file").toBe(1);
+  await page.unrouteAll();
+  await answer(page, 504);
+  await tapLow(button);
+  await expect(alert).toContainText("took too long");
+  await seen(alert);
+  await page.unrouteAll();
+  await context.setOffline(true);
+  await tapLow(button);
+  await expect(alert).toContainText("The connection was lost");
+  await seen(alert);
+  await context.setOffline(false);
+  await button.evaluate((el) => el.scrollIntoView({ block: "end" }));
+  const [file] = await Promise.all([page.waitForEvent("download", { timeout: 120_000 }), button.click()]);
+  const save = main(page).getByRole("link", { name: "Save the PDF" });
+  await expect(save).toBeVisible();
+  await seen(save, main(page).getByText("The PDF is ready", { exact: false }));
+  await expect(alert).toHaveCount(0);
+  await expect(button).toBeEnabled();
+  await expect.soft(button, "the focus is not lost").toBeFocused();
+  expect([page.url(), context.pages().length]).toEqual([url, tabs]);
+  await widths(page, `${name}, file ready`);
+  return file;
+}
+
+test("PDF buttons on a small phone: challan and family slip", async ({ page, context }) => {
+  test.setTimeout(240_000);
+  await signIn(page, "accountant");
+  await page.goto(`/admin/fees/challans/${challan}`);
+  await pdfButton(page, context, "Download PDF");
+  await snap(page, "pdf", "challan-pdf-ready-360");
+  await page.goto(`/admin/fees/students/${student}`);
+  await pdfButton(page, context, "Family slip (PDF)");
+});
+
+test("PDF of a whole class: from the challan list and after generating", async ({ page, context }) => {
+  test.setTimeout(300_000);
+  await signIn(page, "accountant");
+  await page.setViewportSize(SMALL);
+  await page.goto(`/admin/fees?class_id=${classId}&period=${months[11]}`);
+  await main(page).locator("summary").filter({ hasText: "Print class challans" }).click();
+  await widths(page, "class print open");
+  const file = await pdfButton(page, context, "Make the PDF");
+  if (process.env.PDF_OUT) await file.saveAs(process.env.PDF_OUT);
+  await snap(page, "pdf", "class-print-ready-360");
+  // Nothing new is created: every challan of this month is there already.
+  await page.goto("/admin/fees/generate");
+  await page.getByRole("combobox", { name: /^Class/ }).selectOption(classId);
+  await page.getByRole("textbox", { name: "Month", exact: true }).fill(months[0]!);
+  await page.getByLabel("Due date").fill(lastDay);
+  await page.getByRole("button", { name: "Preview" }).click();
+  await expect(page.getByRole("heading", { name: "Check before creating" })).toBeVisible();
+});
+
+test("no connection: void, reverse, setup and generate say so on screen and keep the text", async ({ page, context, request }) => {
+  test.setTimeout(240_000);
+  const unsure = main(page).getByRole("alert").filter({ hasText: "we do not know if this was done" }).last();
+  /** Tap with the line down; the message and the typed text are still there. */
+  const lost = async (button: Locator, box?: [Locator, string]) => {
+    await context.setOffline(true);
+    await tapLow(button);
+    await expect(unsure).toBeVisible();
+    await seen(unsure);
+    if (box) await expect(box[0]).toHaveValue(box[1]);
+    await context.setOffline(false);
+  };
+  await signIn(page, "principal");
+  await page.setViewportSize(SMALL);
+  for (const [path, open, confirm] of [[`/admin/fees/challans/${challan}`, "Void challan", "Confirm void"], [`/admin/fees/receipts/${receipt}`, "Reverse payment", "Confirm reversal"]] as const) {
+    await page.goto(path, { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: open }).click();
+    const reason = page.getByLabel("Reason", { exact: true });
+    await reason.fill("Phone check, never saved");
+    await lost(page.getByRole("button", { name: confirm }), [reason, "Phone check, never saved"]);
+  }
+  await signIn(page, "admin");
+  await page.setViewportSize(SMALL);
+  await page.goto("/admin/fees/setup", { waitUntil: "networkidle" });
+  const head = page.getByLabel("Fee head name").last();
+  await head.fill("Never saved head");
+  await lost(page.getByRole("button", { name: "Add fee head" }), [head, "Never saved head"]);
+  await page.locator("main summary").filter({ hasText: CLASS }).click();
+  const fees = page.getByRole("form", { name: `Fees of ${CLASS}` });
+  const amount = fees.getByRole("textbox").first();
+  await amount.fill("123");
+  await lost(fees.getByRole("button", { name: "Save class fees" }), [amount, "123"]);
+
+  // The held student fits a higher limit, so there is one challan to confirm; the line drops before it.
+  await limit(request, 50);
+  await page.goto("/admin/fees/generate", { waitUntil: "networkidle" });
+  await page.getByRole("combobox", { name: /^Class/ }).selectOption(classId);
+  await page.getByRole("textbox", { name: "Month", exact: true }).fill(heldMonth);
+  await page.getByLabel("Due date").fill(lastDay);
+  await page.getByRole("button", { name: "Preview" }).click();
+  await lost(page.getByRole("button", { name: /^Create challans/ }));
+  await limit(request, 0);
+});
+
+test("receipt with discount and earlier payment: every width and on paper", async ({ page }) => {
+  await signIn(page, "accountant");
+  for (const id of [receipt, paidTwice]) {
+    await visit(page, `/admin/fees/receipts/${id}`);
+    await page.emulateMedia({ media: "print" });
+    await page.setViewportSize({ width: 718, height: 1047 });
+    expect.soft((await audit(page)).overflow, "wider than the paper").toBe(0);
+    expect.soft((await page.pdf({ format: "A4" })).toString("latin1").match(/\/Type\s*\/Page(?!s)/g)?.length, "pages").toBe(1);
+    await page.emulateMedia({ media: "screen" });
+  }
+  await page.goto(`/admin/fees/receipts/${paidTwice}`);
+  await expect(main(page)).toContainText("Paid earlier");
+  await page.emulateMedia({ media: "print" });
+  await page.setViewportSize({ width: 718, height: 1047 });
+  await snap(page, "pdf", "receipt-print");
 });

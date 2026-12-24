@@ -80,6 +80,7 @@ describe("pdf route", () => {
   it("never calls the API for bad values or another website", async () => {
     expect((await ask("/admin/fees/pdf/challan?id=1")).status).toBe(404);
     expect((await ask(`/admin/fees/pdf/challan?id=${ID}`, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+    expect((await ask(`/admin/fees/pdf/challan?id=${ID}`, { "sec-fetch-site": "same-site" })).status).toBe(403);
     expect(state.calls).toEqual([]);
   });
 });
