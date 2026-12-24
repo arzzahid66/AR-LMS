@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FeeCheckBadge } from "@/components/platform/fee-check-badge";
 import { BrandingForm, ModuleSwitches, PlanForm, StatusForm } from "@/components/platform/school-controls";
 import { StatusBadge } from "@/components/platform/status-badge";
 import { PlatformUnavailable } from "@/components/platform/unavailable";
@@ -57,6 +58,28 @@ function Body({ school, plans }: { school: SchoolDetail; plans: PlatformPlan[] }
         <CardDescription>{suspended ? t("platform.reactivateHint") : t("platform.suspendHint")}</CardDescription>
         <div className="mt-3">
           <StatusForm schoolId={school.id} suspended={suspended} />
+        </div>
+      </Card>
+
+      <Card>
+        <CardTitle>{t("platform.col.feeCheck")}</CardTitle>
+        <CardDescription>{t("platform.feeCheck.hint")}</CardDescription>
+        <div className="mt-3 flex flex-col items-start gap-1 text-sm" data-testid="fee-check">
+          <FeeCheckBadge check={school.fee_check} />
+          {school.fee_check ? (
+            <>
+              <p>
+                {school.fee_check.last_checked_at
+                  ? t("platform.feeCheck.lastChecked", { time: formatDateTime(school.fee_check.last_checked_at) })
+                  : t("platform.feeCheck.noneFinished")}
+              </p>
+              {school.fee_check.last_checked_at ? (
+                <p className="text-muted-foreground">
+                  {t("platform.feeCheck.counts", { challans: formatCount(school.fee_check.challans_checked), payments: formatCount(school.fee_check.payments_checked) })}
+                </p>
+              ) : null}
+            </>
+          ) : null}
         </div>
       </Card>
 

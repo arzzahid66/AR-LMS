@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { Suspense } from "react";
+import { FeeCheckNotice } from "@/components/fee-desk/check";
 import { ClassPrint } from "@/components/fee-desk/class-print";
 import { ChallanCard, FeeProblem, Line, rupees } from "@/components/fee-desk/bits";
 import { NoAccess, PageHeader } from "@/components/school/bits";
@@ -55,6 +57,9 @@ export async function ApiFeesPage({ params }: { params: OverviewParams }) {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={t("nav.fees")} />
+      <Suspense fallback={null}>
+        <FeeCheckNotice line />
+      </Suspense>
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {manage ? (
           <>

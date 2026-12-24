@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { FeeCheckNotice } from "@/components/fee-desk/check";
 import { SignOutForm } from "@/components/sign-out-form";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -34,6 +36,11 @@ export default async function HomePage() {
       </header>
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 p-4">
         <h1 className="text-lg font-semibold">{t("auth.home.title")}</h1>
+        {me.permissions.includes("fees.view") ? (
+          <Suspense fallback={null}>
+            <FeeCheckNotice />
+          </Suspense>
+        ) : null}
         <Card>
           <CardTitle>{t("auth.home.signedInAs", { username: me.username })}</CardTitle>
           <CardDescription>{t("auth.home.menusSoon")}</CardDescription>

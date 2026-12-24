@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FeeCheckBadge } from "@/components/platform/fee-check-badge";
 import { Pager } from "@/components/platform/pager";
 import { StatusBadge } from "@/components/platform/status-badge";
 import { PlatformUnavailable } from "@/components/platform/unavailable";
@@ -89,6 +90,9 @@ export async function ApiSchools({ q, status, offset }: { q: string; status: str
                     <p className="text-sm">
                       {t("schools.branches", { count: formatCount(s.branches_count) })} · {t("platform.users", { count: formatCount(s.users_count) })}
                     </p>
+                    <p className="flex flex-wrap items-center gap-2 text-sm">
+                      {t("platform.col.feeCheck")} <FeeCheckBadge check={s.fee_check} />
+                    </p>
                     <p className="text-xs text-muted-foreground">
                       {s.last_login_at ? t("platform.lastLogin", { time: formatDateTime(s.last_login_at) }) : t("platform.neverLoggedIn")}
                     </p>
@@ -102,7 +106,7 @@ export async function ApiSchools({ q, status, offset }: { q: string; status: str
             <table className="w-full text-sm">
               <thead className="bg-muted">
                 <tr>
-                  {(["school", "status", "host", "branches", "users", "lastLogin"] as const).map((col) => (
+                  {(["school", "status", "host", "branches", "users", "lastLogin", "feeCheck"] as const).map((col) => (
                     <th key={col} scope="col" className="px-3 py-2 text-start font-medium">
                       {t(`platform.col.${col}`)}
                     </th>
@@ -125,6 +129,9 @@ export async function ApiSchools({ q, status, offset }: { q: string; status: str
                     <td className="px-3 py-2 tabular-nums">{formatCount(s.branches_count)}</td>
                     <td className="px-3 py-2 tabular-nums">{formatCount(s.users_count)}</td>
                     <td className="px-3 py-2 whitespace-nowrap">{s.last_login_at ? formatDateTime(s.last_login_at) : t("platform.neverLoggedIn")}</td>
+                    <td className="px-3 py-2">
+                      <FeeCheckBadge check={s.fee_check} />
+                    </td>
                   </tr>
                 ))}
               </tbody>

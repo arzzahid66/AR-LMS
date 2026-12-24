@@ -194,6 +194,7 @@ test("schools list: search, status filter, link to detail", async () => {
   await page.getByRole("link", { name: new RegExp(NAME) }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(NAME);
   await expect(page.getByText(`UI plan ${RUN} plan since`)).toBeVisible();
+  await expect(page.getByTestId("fee-check")).toHaveText("Fees off");
 });
 
 test("school detail: module switch and branding persist", async () => {
@@ -205,6 +206,9 @@ test("school detail: module switch and branding persist", async () => {
   await page.reload();
   await expect(page.getByRole("switch", { name: "Fees" })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("switch", { name: "Students" })).toHaveAttribute("aria-checked", "true"); // from the plan
+  // Fees on and no run yet: never shown as OK.
+  await expect(page.getByTestId("fee-check")).toContainText("Not checked yet");
+  await expect(page.getByTestId("fee-check")).toContainText("No check has finished yet.");
 
   await page.getByLabel("Main colour").fill("blue");
   await page.getByRole("button", { name: "Save branding" }).click();
