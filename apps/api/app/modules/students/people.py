@@ -375,12 +375,15 @@ async def _detail(db: CurrentTenantDB, access: Access, student_id: UUID, key: st
 async def _family_visible(
     db: CurrentTenantDB, access: Access, family_id: UUID, key: str = MANAGE
 ) -> bool:
-    """A family is visible when it has no students yet or one in the user's branches."""
+    """A family is visible when it has a student in the user's branches for `key`, or has no
+    students yet and the user holds `key` in at least one branch."""
     row = (
         await db.session.execute(
             text(
                 "SELECT 1 FROM families f WHERE f.id = :id AND ("
-                " NOT EXISTS (SELECT 1 FROM students s WHERE s.family_id = f.id)"
+                " (NOT EXISTS (SELECT 1 FROM students s WHERE s.family_id = f.id)"
+                "   AND (CAST(:scope AS uuid[]) IS NULL"
+                "     OR cardinality(CAST(:scope AS uuid[])) > 0))"
                 " OR EXISTS (SELECT 1 FROM students s WHERE s.family_id = f.id"
                 "   AND (CAST(:scope AS uuid[]) IS NULL OR s.branch_id = ANY(:scope))))"
             ),
@@ -406,7 +409,8 @@ async def search_families(
                 # (same rule as _family_visible).
                 "SELECT f.id, f.family_no, f.primary_phone, f.address FROM families f"
                 " CROSS JOIN LATERAL (SELECT CAST(:mscope AS uuid[]) IS NULL"
-                "   OR NOT EXISTS (SELECT 1 FROM students s WHERE s.family_id = f.id)"
+                "   OR (cardinality(CAST(:mscope AS uuid[])) > 0"
+                "     AND NOT EXISTS (SELECT 1 FROM students s WHERE s.family_id = f.id))"
                 "   OR EXISTS (SELECT 1 FROM students s WHERE s.family_id = f.id"
                 "     AND s.branch_id = ANY(:mscope)) AS ok) pm"
                 " WHERE (CAST(:q AS text) IS NULL OR f.family_no ILIKE :q"

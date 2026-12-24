@@ -488,3 +488,69 @@ async def test_staff_link_rejects_all_branches_login_for_non_user_managers(
         json={"branch_id": str(a.branch_ids[0]), "name": "X", "user_id": str(all_branches)},
     )
     assert ok.status_code == 201, ok.text
+
+
+async def test_family_without_students_is_closed_to_view_only_users(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    a, _ = two_schools
+    async with owner_engine.begin() as conn:
+        await set_context(conn, a.id, TEST_USER_ID)
+        family = (
+            await conn.execute(
+                text(
+                    "INSERT INTO families (family_no, primary_phone)"
+                    " VALUES ('FAM-ORPHAN', '0300-7778889') RETURNING id"
+                )
+            )
+        ).scalar_one()
+        guardian = (
+            await conn.execute(
+                text(
+                    "INSERT INTO guardians (family_id, first_name, relation, phone, cnic)"
+                    " VALUES (:f, 'Orphan', 'father', '0300-7778889', '35202-1234567-1')"
+                    " RETURNING id"
+                ),
+                {"f": family},
+            )
+        ).scalar_one()
+    teacher = _h(a, await _user(owner_engine, a, "teacher"))
+    by_phone = await client.get(f"{S}/families", headers=teacher, params={"q": "7778889"})
+    assert by_phone.status_code == 200 and by_phone.json() == []
+    seen = (await client.get(f"{S}/guardians/{guardian}", headers=teacher)).json()
+    assert seen["phone"] == "****-****889" and seen["cnic"] == "*****-*******-1"
+    # someone who may manage students still finds it
+    found = await client.get(f"{S}/families", headers=_h(a), params={"q": "7778889"})
+    assert [f["id"] for f in found.json()] == [str(family)]
+
+
+async def test_staff_branch_move_rechecks_linked_login(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    a, _ = two_schools
+    async with owner_engine.begin() as conn:
+        await set_context(conn, a.id, TEST_USER_ID)
+        await conn.execute(text("INSERT INTO roles (key, name) VALUES ('hr_clerk', 'HR clerk')"))
+        await conn.execute(
+            text(
+                "INSERT INTO role_permissions (role_id, permission_key)"
+                " SELECT id, p FROM roles, unnest(ARRAY['staff.view', 'staff.manage']) AS p"
+                " WHERE key = 'hr_clerk'"
+            )
+        )
+    clerk = _h(a, await _user(owner_engine, a, "hr_clerk"))  # all branches, no users.manage
+    login = await _user(owner_engine, a, "teacher", a.branch_ids[0])
+    made = await client.post(
+        f"{S}/staff",
+        headers=clerk,
+        json={"branch_id": str(a.branch_ids[0]), "name": "Mover", "user_id": str(login)},
+    )
+    assert made.status_code == 201, made.text
+    url = f"{S}/staff/{made.json()['id']}"
+    move = {"branch_id": str(a.branch_ids[1])}
+    refused = await client.patch(url, headers=clerk, json=move)
+    assert refused.status_code == 422, refused.text
+    renamed = await client.patch(url, headers=clerk, json={"name": "Stays"})
+    assert renamed.status_code == 200
+    unlinked = await client.patch(url, headers=clerk, json={**move, "user_id": None})
+    assert unlinked.status_code == 200, unlinked.text

@@ -90,6 +90,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/attendance/sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Attendance Sections
+         * @description A teacher gets their class sections, office staff every section in their branches.
+         */
+        get: operations["listAttendanceSections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attendance/sections/{section_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Attendance Sheet */
+        get: operations["getAttendanceSheet"];
+        /**
+         * Save Attendance Sheet
+         * @description Save the whole sheet (one status per enrolled student). Safe to repeat: unchanged
+         *     rows are not rewritten, so they keep their marked_by and add no audit entry.
+         */
+        put: operations["saveAttendanceSheet"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attendance/sections/{section_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Attendance Report
+         * @description Per student: status by day and totals. Lists current students of the section, plus
+         *     anyone enrolled in it who has a record that month.
+         */
+        get: operations["getAttendanceReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/change-password": {
         parameters: {
             query?: never;
@@ -1005,6 +1068,49 @@ export interface components {
             /** Name */
             name?: string | null;
         };
+        /** Counts */
+        Counts: {
+            /**
+             * A
+             * @default 0
+             */
+            A: number;
+            /**
+             * Hd
+             * @default 0
+             */
+            HD: number;
+            /**
+             * L
+             * @default 0
+             */
+            L: number;
+            /**
+             * Lv
+             * @default 0
+             */
+            LV: number;
+            /**
+             * P
+             * @default 0
+             */
+            P: number;
+        };
+        /** DayView */
+        DayView: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Sections */
+            sections: components["schemas"]["SectionDay"][];
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+        };
         /** EnrollBody */
         EnrollBody: {
             /** Roll No */
@@ -1219,10 +1325,68 @@ export interface components {
             /** Show Powered By */
             show_powered_by: boolean;
         };
+        /** Record */
+        Record: {
+            /**
+             * Enrollment Id
+             * Format: uuid
+             */
+            enrollment_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "P" | "A" | "L" | "LV" | "HD";
+        };
         /** RefreshRequest */
         RefreshRequest: {
             /** Refresh Token */
             refresh_token: string;
+        };
+        /** Report */
+        Report: {
+            /** Class Name */
+            class_name: string;
+            /** Marked Dates */
+            marked_dates: string[];
+            /** Month */
+            month: string;
+            /**
+             * Section Id
+             * Format: uuid
+             */
+            section_id: string;
+            /** Section Name */
+            section_name: string;
+            /** Students */
+            students: components["schemas"]["ReportStudent"][];
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+        };
+        /** ReportStudent */
+        ReportStudent: {
+            /** Days */
+            days: {
+                [key: string]: "P" | "A" | "L" | "LV" | "HD";
+            };
+            /**
+             * Enrollment Id
+             * Format: uuid
+             */
+            enrollment_id: string;
+            /** Name */
+            name: string;
+            /** Roll No */
+            roll_no: number | null;
+            /**
+             * Student Id
+             * Format: uuid
+             */
+            student_id: string;
+            totals: components["schemas"]["Counts"];
         };
         /** ResetPasswordRequest */
         ResetPasswordRequest: {
@@ -1281,6 +1445,39 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** SectionDay */
+        SectionDay: {
+            /**
+             * Branch Id
+             * Format: uuid
+             */
+            branch_id: string;
+            /**
+             * Class Id
+             * Format: uuid
+             */
+            class_id: string;
+            /** Class Name */
+            class_name: string;
+            counts: components["schemas"]["Counts"];
+            /** Editable */
+            editable: boolean;
+            /** Is Class Teacher */
+            is_class_teacher: boolean;
+            /** Marked */
+            marked: boolean;
+            /**
+             * Section Id
+             * Format: uuid
+             */
+            section_id: string;
+            /** Section Name */
+            section_name: string;
+            /** Student Count */
+            student_count: number;
+            /** Unmarked */
+            unmarked: number;
+        };
         /** SectionOut */
         SectionOut: {
             /** Capacity */
@@ -1310,6 +1507,63 @@ export interface components {
             capacity?: number | null;
             /** Name */
             name?: string | null;
+        };
+        /** Sheet */
+        Sheet: {
+            /** Class Name */
+            class_name: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Editable */
+            editable: boolean;
+            /** Marked */
+            marked: boolean;
+            /**
+             * Section Id
+             * Format: uuid
+             */
+            section_id: string;
+            /** Section Name */
+            section_name: string;
+            /** Students */
+            students: components["schemas"]["SheetStudent"][];
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+        };
+        /** SheetSave */
+        SheetSave: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Records */
+            records: components["schemas"]["Record"][];
+        };
+        /** SheetStudent */
+        SheetStudent: {
+            /**
+             * Enrollment Id
+             * Format: uuid
+             */
+            enrollment_id: string;
+            /** Name */
+            name: string;
+            /** Roll No */
+            roll_no: number | null;
+            /** Status */
+            status: ("P" | "A" | "L" | "LV" | "HD") | null;
+            /**
+             * Student Id
+             * Format: uuid
+             */
+            student_id: string;
         };
         /** Sibling */
         Sibling: {
@@ -2016,6 +2270,283 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    listAttendanceSections: {
+        parameters: {
+            query?: {
+                date?: string | null;
+                branch_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DayView"];
+                };
+            };
+            /** @description Missing, invalid or other-school access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied, module off, or past day */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Section not found (or not one you may use) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No current academic session */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getAttendanceSheet: {
+        parameters: {
+            query?: {
+                date?: string | null;
+            };
+            header?: never;
+            path: {
+                section_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sheet"];
+                };
+            };
+            /** @description Missing, invalid or other-school access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied, module off, or past day */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Section not found (or not one you may use) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No current academic session */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    saveAttendanceSheet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                section_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SheetSave"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sheet"];
+                };
+            };
+            /** @description Missing, invalid or other-school access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied, module off, or past day */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Section not found (or not one you may use) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No current academic session */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getAttendanceReport: {
+        parameters: {
+            query?: {
+                month?: string | null;
+            };
+            header?: never;
+            path: {
+                section_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            /** @description Missing, invalid or other-school access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied, module off, or past day */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Section not found (or not one you may use) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description No current academic session */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

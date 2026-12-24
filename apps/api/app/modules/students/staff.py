@@ -216,9 +216,9 @@ async def update_staff(
     for required in ("name", "employee_no", "branch_id", "status"):
         if required in changes and changes[required] is None:
             raise HTTPException(status_code=422, detail=f"{required} cannot be empty")
-    await _check_user(
-        db, access, changes.get("user_id"), changes.get("branch_id") or current.branch_id
-    )
+    branch_id = changes.get("branch_id") or current.branch_id
+    if "user_id" in changes or branch_id != current.branch_id:  # a move re-checks the login
+        await _check_user(db, access, changes.get("user_id", current.user_id), branch_id)
     if changes:
         with conflicts(STAFF_CONFLICTS):
             await update_row(db, "staff", staff_id, changes)

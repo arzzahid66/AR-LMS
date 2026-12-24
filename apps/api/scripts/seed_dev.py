@@ -347,6 +347,38 @@ async def seed_academics(conn: Any, branch_id: str) -> None:
         )
 
 
+async def seed_attendance(conn: Any) -> None:
+    """About two weeks of past attendance (Sundays skipped) for the demo students; today stays
+    unmarked. Skipped when the school has any attendance already (idempotent)."""
+    if (await conn.execute(text("SELECT count(*) FROM student_attendance"))).scalar_one():
+        return
+    await conn.execute(
+        text(
+            "INSERT INTO student_attendance"
+            " (enrollment_id, date, status, marked_by, marked_at)"
+            " SELECT e.id, d.day,"
+            # deterministic mix per student and day: ~86% present
+            "   CASE WHEN h.n < 6 THEN 'A' WHEN h.n < 10 THEN 'L' WHEN h.n < 12 THEN 'LV'"
+            "     WHEN h.n < 14 THEN 'HD' ELSE 'P' END,"
+            "   coalesce(s.user_id, adm.id), (d.day + time '08:15') AT TIME ZONE t.timezone"
+            " FROM tenants t"
+            " JOIN academic_sessions a ON a.is_current"
+            " JOIN enrollments e ON e.session_id = a.id AND e.status = 'enrolled'"
+            " JOIN students st ON st.id = e.student_id AND st.status = 'active'"
+            " JOIN sections sec ON sec.id = e.section_id"
+            " LEFT JOIN staff s ON s.id = sec.class_teacher_id"
+            " JOIN users adm ON lower(adm.username) = 'admin'"
+            " CROSS JOIN LATERAL (SELECT (now() AT TIME ZONE t.timezone)::date - i AS day"
+            "   FROM generate_series(1, 14) AS i) d"
+            " CROSS JOIN LATERAL (SELECT mod(abs(hashtext("
+            "   st.admission_no || d.day::text)::bigint), 100) AS n) h"
+            " WHERE extract(isodow FROM d.day) <> 7 AND d.day BETWEEN a.starts_on AND a.ends_on"
+            # explicit: the owner role can read every school's `tenants` row
+            " AND t.id = nullif(current_setting('app.tenant_id', true), '')::uuid"
+        )
+    )
+
+
 async def main() -> None:
     if os.environ.get("APP_ENV") != "local":
         raise SystemExit("refusing to seed: dev seed (known passwords) needs APP_ENV=local")
@@ -473,6 +505,7 @@ async def main() -> None:
                     await grant_role(conn, user_id, role_key, branch_id)
                 if school["slug"] == "al-noor":
                     await seed_academics(conn, school["branches"][0][0])
+                    await seed_attendance(conn)
             print(f"seeded {school['slug']} ({school['slug']}.localhost)")
     finally:
         await engine.dispose()
