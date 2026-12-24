@@ -4,7 +4,7 @@
 - **Branch:** feature/m4-fees (stacked on feature/m2-academics)
 - **Feature flag:** module `fees`
 - **Goal (one line):** a school gives a student a discount with a reason and, above its limit, the principal's approval; the next challans carry it, and show unpaid earlier months as linked "previous balance" lines.
-- **Status:** backend ☐ · security ☐ · frontend ☐ · pwa-mobile ☐ · qa ☐ · owner ☐
+- **Status:** backend ☑ · security ☑ · frontend ☑ · pwa-mobile ☐ · qa ☐ · owner ☐
 
 ## Scope (lead, 2026-12-24)
 RULES R4 and `docs/DB-ARCHITECTURE.md` §6.5, §6.7 apply. Lead assumptions are marked (A); the owner can overrule them.
@@ -25,3 +25,95 @@ RULES R4 and `docs/DB-ARCHITECTURE.md` §6.5, §6.7 apply. Lead assumptions are 
 **Out of scope:** write-off of an issued, partly paid challan (needs its own ledger entry); sibling/staff discount automation; late fees; PDF; reports.
 
 **Tests:** maker = checker refused (API and SQL), limit edges, overlap race, rounding, zero total, void and regenerate, changes after issue, branch scope, other school 404, module off, audit rows, ledger check total − allocations = balance.
+
+## Backend
+**Verdict: DONE.** Full API suite 179 passed, 0 failed (4 shards: 22+32+48+77); ruff, format, mypy clean; web tsc and eslint pass with the new client. Migration 0013 up/down/up on seeded fee data: rows unchanged. Dev DB at 0013.
+
+**Changed:** `migrations/versions/0013_fee_discounts.py`, `modules/fees/discounts.py` (new), `fees/{challans,common,__init__}.py`, `core/permissions.py`, `scripts/seed_dev.py`, `tests/test_fees_discounts.py` (7), `tests/{conftest,test_fees_api,test_tenant_isolation}.py`, api-client, DB-ARCHITECTURE §6.5. `payments.py` untouched. Flag: module `fees`.
+
+**Tables:** new `fee_settings`, `student_fee_adjustments`, `fee_challan_previous` (forced RLS, composite keys, audit, no DELETE); `fee_challan_items.adjustment_id`; challan total now `>= 0`.
+
+| `/api/v1/fees` | Permission | Notes |
+|---|---|---|
+| GET `/discounts?status&student_id&page` | fees.view | `pending_count`, `can_decide`, `can_end`, `held` |
+| POST `/discounts` | fees.waive | percent 1-100 / fixed paisa / waiver (no value); 201 approved or pending; 409 overlap |
+| POST `/discounts/{id}/approve`, `/reject` | fees.approve | `reason`; own request 403; not pending 409 |
+| POST `/discounts/{id}/end` | fees.waive | `reason`; also withdraws a pending one |
+| GET / PUT `/discount-settings` | view / fees.approve all branches | `limit_pct` 0-100, default 0 |
+
+Challans: preview students have `discounts`, `total_minor`, `held_heads`, state `held`; preview and generate have `held_count`; detail items have `adjustment_id`, plus `previous_balances`, `total_payable_minor`.
+**Permissions:** `fees.waive` (admin, principal, accountant), `fees.approve` (admin, principal); existing system roles updated by 0013.
+
+**Decisions (money)**
+- Fixed discount approved automatically and now above the limit (class fee changed, or limit lowered): that student gets **no challan** (`held`), others are issued. End it, ask again, another person approves, generate again.
+- Fixed discount approved by a person: still applied after a fee change, never more than the line. Percent and waiver: never held.
+- Zero total: status `paid`, balance 0, not overdue, not collectable; can be voided to regenerate.
+- `previous_balances` is the snapshot at issue (earlier months only); `total_payable_minor` = total + these. Live figure stays `previous_balance_minor`.
+
+**How to try:** `make migrate`; al-noor has one approved 10% sibling discount and one pending 50% (tuition, from 2026-12). `accountant` asks, `admin` approves; generate December.
+**Frontend must:** FIX `lib/school/actions.ts` (regex) and `permissions.ts` for `waive`/`approve`, else saving a role in the UI removes them. Show `held`, discount lines, previous balances; offer void on zero-total (`paid`) challans.
+**Security, look at:** 3 triggers + `fee_discount_within_limit` in 0013 (app-executable, invoker rights, added to the leak test allow-list); `created_at = now()` as "same transaction"; holder of fees.approve can raise the limit and then auto-approve their own request (audited, allowed by scope).
+**Known gaps:** pending discounts do not block or flag generation; the DB does not force a challan to carry every discount or previous line; no parallel test for end/payment against generate (row locks only); a school with one `fees.approve` user cannot approve that user's requests.
+
+## Security
+**Verdict: PASS** (backend only; no critical or high). One medium (S1) should be fixed, or accepted by the owner, before the PR. Re-check S1-S3 after a fix; the web part still needs its own review.
+
+**Ran** (throwaway DB, port 5544): `pytest tests/test_fees_discounts.py tests/test_fees_api.py tests/test_tenant_isolation.py` 32 passed, 0 failed; 6 own probes (raw SQL as `fss_app`, races, roles, limit) all completed; 0012 -> 0013 on two schools with edited roles. No dependency changed; `pip-audit` is not installed, so no audit was run.
+
+**Findings**
+- **S1 medium, fss-backend. Self-approval through the limit** (`discounts.py:266`, `0013:247`). Confirmed: a principal with the limit at 0 is refused on their own waiver (403), then sets the limit to 100, asks again (approved at once), sets it back to 0 and generates: challan total 0. Nothing ever waits for approval, `decided_by` is empty, and waivers/percent are not held after the limit drops. Only the audit log shows it.
+  - R4.4: the letter holds (the approver role sets the limit), but it breaks this scope's "never by the person who asked".
+  - Smallest fix: no automatic approval when the requester is the last person who changed the limit (`fee_settings.updated_by`). Add it to the trigger's insert check and to the `CASE` in `create_discount`, plus a test. Effect: whoever set the limit always needs a second approver for their own requests.
+- **S2 low, fss-backend. 500 when fees change during a run** (`challans.py:289`). Confirmed: the class fee was lowered after the plan was read; the line trigger refused a fixed discount, the error was not handled and the class's whole run rolled back. No wrong money. By code reading, lowering the limit mid-run does the same. Fix: turn the `fee_discount:` database error into 409 "fees changed, try again".
+- **S3 low, fss-backend. Discount line without its charge** (`0013:320`). `least(value, NULL)` returns the value. Confirmed by raw SQL only: a fixed Rs 900 tuition discount was accepted on a challan with only an exam charge, and also before a 1-paisa tuition charge. The API always writes charges first. Fix: also refuse when `charge IS NULL`.
+- **S4 low, fss-frontend. Stale "total payable"** (`challans.py:442`). Confirmed: after voiding the earlier challan, the later one still says 5,000 payable while 2,500 is owed. Over-collection is refused (409). Fix: label the stored lines "at issue" and show the live `previous_balance_minor` next to them.
+- **Info, owner.** Anyone with `fees.view` in the branch reads the reason (may be a family hardship) and staff names. Teachers and parents get 403. Admin and principal also hold `users.manage`, so they could create a second account to approve; audited, not fixable here.
+
+**Held up**
+- Maker-checker: own approve/reject 403, also with a second role; no user set, changed requester, repeatable read and decide-plus-end in one update refused in SQL; other transitions and term edits checked by the suite and by reading the trigger. `fss_app` sets `app.user_id` itself, so the database trusts the API for identity (existing design).
+- Accountant raises the class fee, gets a fixed discount approved, restores the fee: the student is held, no challan.
+- Races: 7 rounds end vs generate (always full or exact discounted total), 8 rounds payments vs generate (previous lines exact), 6 rounds approve/reject/end (one decision wins; no deadlock). Overlap race covered by the suite.
+- Money: percent rounds down, never below zero; negative charge, empty zero-total challan, line added later and payment on a zero-total challan refused; void and regenerate work; ledger check passes.
+- Tenancy: forced RLS on the 3 tables, no DELETE grant, composite keys refuse school B's student and head, `fss_platform` has no access. `fee_discount_within_limit` has invoker rights and returns false for school B ids, so the guard-test change is fine.
+- Permissions: a role manager without `fees.approve` cannot grant it or create a role with it; a branch principal cannot set the limit (403) or reach another branch (404). Migration: admin both; principal both and accountant `fees.waive` only if they still had `fees.manage`; custom roles unchanged.
+- Previous lines: after a branch move the old branch gets 404, the new branch sees them.
+
+**Not checked:** `.env.example` (untracked, not opened: denied by rule); check it holds only local dev values before committing.
+
+## Frontend
+**Verdict: DONE** (API mode only; flag: module `fees`). eslint, tsc clean; vitest 128 passed, 0 failed.
+
+**Screens**
+- `/admin/fees/discounts` (new; button on Fees, with waiting count for `fees.approve`): tabs waiting / active / all, approve, reject, end or withdraw with a reason, school limit (form only for all-branch approvers).
+- Student fee page: the student's discounts; "Ask for a discount" (`fees.waive`) shows class fee, amount off, to pay, and at once / approval.
+- Generate preview: per-student total and discount lines, held students with reason and link; result shows held count.
+- Challan: printable slip; discount lines; "This month's total"; "Previous balance when this challan was issued"; live "Total payable now" (balance + earlier unpaid now), one line if they changed (S4). Zero total: "Nothing to pay", no collect, void allowed.
+- Receipt: discount lines and month total after discount under each month paid.
+- Role editor: View / Manage columns, every other key in "Other rights" (unknown keys too); granted keys not in the catalog are sent back unchanged.
+- S1: hint says "Normally applies at once ... if you changed that limit yourself, it waits"; the saved status comes from the API.
+
+**API gaps (not changed)**
+- No `requested_by` / `is_own` on `Discount`: the "cannot approve" note names both reasons (own request, branch).
+- No pre-save "would this need approval" answer; the hint is computed from the limit.
+- Receipt has no discount lines: the page reads each paid challan.
+- `StudentFees` has no `class_id`: the form reads `/students/{id}` (without `students.view` the class fee is not shown).
+- Receipt has no "total payable"; it keeps "Still owed (as of today)".
+
+**E2e** (port 3210): 08 3/3; 15 12/12; 18 8/8; 16 + 17 27/27 on the last run.
+- Earlier runs: 18 failed once (nested receipt lines; also left city-grammar fees on, restored by hand), both fixed. 16/17 "more than 20 matches" failed twice for lack of city-grammar students with an "a"; passed once runs had added enough (a fresh DB would fail again).
+
+**Dev data:** city-grammar has new classes, students, challans, payments and discounts; limit back to 0; fees off. Spec 08 adds its role and user in al-noor. Seeded discounts untouched.
+
+**Try:** al-noor `accountant` asks from a student page; `admin` approves at `/admin/fees/discounts`.
+**For fss-pwa-mobile:** student page form, discounts list, generate preview, challan print at 360px.
+
+## Backend (fix S1-S3)
+**Verdict: DONE.** Full API suite 182 passed, 0 failed (4 shards: 22+32+48+80); ruff, format, mypy, web tsc clean. 0014 up/down/up on data: rows unchanged. Dev DB at 0014, rows unchanged.
+- `migrations/versions/0014_fee_discount_fixes.py`, `fees/{discounts,challans,payments}.py`, `tests/test_fees_discounts.py` (+3), api-client.
+- S1: whoever last changed the limit gets `pending` (trigger and `create_discount`); an update with the same value is skipped, so `fee_settings.updated_by` keeps who set it. No limit row works as before.
+- S2: a fee or limit change under a running generate or ask gives 409 "fees changed, try again"; nothing written.
+- S3: a discount line without its head's charge line is refused.
+- Additive: `Discount.is_own`, `StudentFees.class_id`, `DiscountSettings.own_auto_approval` (false when the limit is 0 or the caller set it).
+- Frontend can now use those three. e2e 18 not re-run: a user who set the limit no longer gets instant approval.
+- Unchanged: discounts approved before 0014 stay approved; a second account or a colleague can still be used (audited).
+
