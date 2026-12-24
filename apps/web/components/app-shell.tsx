@@ -41,7 +41,7 @@ export function AppShell({
 
   return (
     <div className="flex min-h-dvh flex-col" style={school ? undefined : NEUTRAL_THEME}>
-      <header className="flex h-14 items-center gap-3 bg-primary px-4 text-primary-foreground">
+      <header className="flex h-14 items-center gap-3 bg-primary px-4 text-primary-foreground print:hidden">
         {school?.branding.logo_url ? (
           // eslint-disable-next-line @next/next/no-img-element -- small school logo from branding
           <img src={school.branding.logo_url} alt="" width={32} height={32} className="size-8 shrink-0 rounded-md" />
@@ -57,12 +57,12 @@ export function AppShell({
         </form>
       </header>
 
-      <div className="border-b md:hidden">
+      <div className="border-b md:hidden print:hidden">
         <NavLinks items={items} label={t("nav.menu")} />
       </div>
 
       <div className="flex flex-1">
-        <aside className="hidden w-60 shrink-0 border-e p-3 md:block">
+        <aside className="hidden w-60 shrink-0 border-e p-3 md:block print:hidden">
           <NavLinks items={items} label={t("nav.menu")} vertical />
         </aside>
         <div className="flex min-w-0 flex-1 flex-col">

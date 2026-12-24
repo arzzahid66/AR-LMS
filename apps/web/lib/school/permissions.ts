@@ -38,14 +38,14 @@ const AREA_LABELS: Record<string, MessageKey> = {
   announcements: "sch.area.announcements",
 };
 
-export type PermissionRow = { area: string; labelKey: MessageKey | null; view?: string; manage?: string };
+export type PermissionRow = { area: string; labelKey: MessageKey | null; view?: string; manage?: string; reverse?: string };
 
-/** `users.view` + `users.manage` -> one row per area (catalog order). Unknown actions are ignored. */
+/** `users.view` + `users.manage` -> one row per area (catalog order); `fees.reverse` is its own column. Unknown actions are ignored. */
 export function groupPermissions(keys: readonly string[]): PermissionRow[] {
   const rows = new Map<string, PermissionRow>();
   for (const key of keys) {
     const [area, action] = key.split(".");
-    if (!area || (action !== "view" && action !== "manage")) continue;
+    if (!area || (action !== "view" && action !== "manage" && action !== "reverse")) continue;
     const row = rows.get(area) ?? { area, labelKey: AREA_LABELS[area] ?? null };
     row[action] = key;
     rows.set(area, row);

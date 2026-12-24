@@ -38,6 +38,7 @@ async function ApiAdminLayout({ children }: { children: ReactNode }) {
     ...(has("students.view") ? [{ href: "/admin/students", label: t("nav.students") }] : []),
     ...(has("academics.view") ? [{ href: "/admin/academics", label: t("nav.academics") }] : []),
     ...(attendance ? [{ href: attendance, label: t("nav.attendance") }] : []),
+    ...(has("fees.view") ? [{ href: "/admin/fees", label: t("nav.fees") }] : []),
     ...(has("staff.view") ? [{ href: "/admin/staff", label: t("nav.staff") }] : []),
     ...(settingsItems(me.permissions).length > 0 ? [{ href: "/admin/settings", label: t("nav.settings") }] : []),
   ];

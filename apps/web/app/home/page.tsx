@@ -41,6 +41,11 @@ export default async function HomePage() {
               {t("nav.attendance")}
             </Link>
           ) : null}
+          {me.permissions.includes("fees.view") ? (
+            <Link href="/admin/fees" className="mt-4 flex min-h-11 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:opacity-90">
+              {t("nav.fees")}
+            </Link>
+          ) : null}
           {settingsItems(me.permissions).length > 0 ? (
             <Link
               href="/admin/settings"

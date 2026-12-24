@@ -14,7 +14,7 @@ export function PageHeader({ title, description, back }: { title: string; descri
           {back.label}
         </Link>
       ) : null}
-      <h1 className="text-xl font-semibold leading-tight">{title}</h1>
+      <h1 className="break-words text-xl font-semibold leading-tight">{title}</h1>
       {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
     </div>
   );

@@ -159,7 +159,7 @@ export async function setRolePermissions(_prev: AuthFormState, formData: FormDat
   await requireApiMode();
   const id = asId(field(formData, "role_id"));
   if (!id) return { error: getT()("sch.err.generic") };
-  const permissions = formData.getAll("perm").filter((v): v is string => typeof v === "string" && /^[a-z]+\.(view|manage)$/.test(v));
+  const permissions = formData.getAll("perm").filter((v): v is string => typeof v === "string" && /^[a-z]+\.(view|manage|reverse)$/.test(v));
   const r = await scall((c) =>
     c.PUT("/api/v1/roles/{role_id}/permissions", { params: { path: { role_id: id } }, body: { permissions }, signal: signal() }),
   );

@@ -2,18 +2,33 @@ import { expect, test, type Page } from "@playwright/test";
 
 // M2 academics core: admin sees students/classes/staff from the real API, adds a student with a guardian,
 // then a sibling in the same family; a teacher can look but not change. Runs at 360px (phone first).
+// Writes only in city-grammar (al-noor is the demo school and is only read).
 
 const PW = "fss-dev-pass-2026";
 const API = process.env.API_URL ?? "http://127.0.0.1:8000";
 const RUN = Date.now().toString(36);
 const FIRST = `Zara${RUN}`;
 const SIBLING = `Zain${RUN}`;
+const S = "city-grammar";
+const CLASS = `M2 ${RUN}`;
 
 test.skip(!!process.env.API_DOWN, "API is stopped");
 test.describe.configure({ mode: "serial" });
 
-async function signIn(page: Page, username: string, password = PW) {
-  await page.goto("/login?school=al-noor");
+// The section the new students go into.
+test.beforeAll(async ({ playwright }) => {
+  const r = await playwright.request.newContext({ extraHTTPHeaders: { "X-Tenant": S } });
+  const token = (await (await r.post(`${API}/api/v1/auth/login`, { data: { username: "admin", password: PW } })).json()).access_token;
+  const headers = { Authorization: `Bearer ${token}` };
+  const branches = await (await r.get(`${API}/api/v1/branches`, { headers })).json();
+  const branch_id = branches.find((b: { is_main: boolean }) => b.is_main).id;
+  const klass = await (await r.post(`${API}/api/v1/students/classes`, { headers, data: { name: CLASS, level_order: 1, branch_id } })).json();
+  expect((await r.post(`${API}/api/v1/students/sections`, { headers, data: { name: "A", class_id: klass.id } })).ok()).toBe(true);
+  await r.dispose();
+});
+
+async function signIn(page: Page, username: string, password = PW, school = S) {
+  await page.goto(`/login?school=${school}`);
   await page.getByLabel("Username").fill(username);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -21,7 +36,7 @@ async function signIn(page: Page, username: string, password = PW) {
 }
 
 test("admin sees the seeded students, classes and staff", async ({ page }) => {
-  await signIn(page, "admin");
+  await signIn(page, "admin", PW, "al-noor");
   await page.goto("/admin/students");
   await expect(page.getByRole("heading", { name: "Students", exact: true })).toBeVisible();
   await expect(page.getByText(/Showing \d+ of \d+ students/)).toBeVisible();
@@ -51,13 +66,13 @@ test("admin searches, then adds a student with a guardian into Grade 5 - A", asy
 
   await page.getByLabel("First name").fill(FIRST);
   await page.getByLabel("Last name").fill("Qureshi");
-  await page.getByLabel("Class and section").selectOption({ label: "Grade 5 - A" });
+  await page.getByLabel("Class and section").selectOption({ label: `${CLASS} - A` });
   await page.getByLabel("Guardian name", { exact: true }).fill("Tariq Qureshi");
   await page.getByLabel("Phone").first().fill("0321 5551234");
   await page.getByRole("button", { name: "Add student" }).click();
 
   await expect(page.getByRole("heading", { name: `${FIRST} Qureshi` })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText("Grade 5 - A", { exact: false }).first()).toBeVisible();
+  await expect(page.getByText(`${CLASS} - A`, { exact: false }).first()).toBeVisible();
   await expect(page.getByText("Tariq Qureshi")).toBeVisible();
   await expect(page.getByText("STU-", { exact: false }).first()).toBeVisible(); // auto admission number
 
@@ -81,7 +96,7 @@ test("admin adds a sibling that shares the family", async ({ page }) => {
 
 test("a teacher can look at students but not add them", async ({ page, request }) => {
   // A fresh teacher login (the seeded one must change its password first, which other specs rely on).
-  const H = { "X-Tenant": "al-noor" };
+  const H = { "X-Tenant": S };
   const TEACHER = `qa-teacher-${RUN}`;
   const TEACHER_PW = "Teacher-QA-pass-77!";
   const adminTok = (await (await request.post(`${API}/api/v1/auth/login`, { headers: H, data: { username: "admin", password: PW } })).json()).access_token;

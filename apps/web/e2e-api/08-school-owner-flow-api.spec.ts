@@ -52,9 +52,14 @@ test("new user must change the temp password, then sees no settings", async ({ p
   await expect(page).not.toHaveURL(/change-password|login/, { timeout: 15_000 });
   await page.goto("/home");
   await expect(page.getByRole("link", { name: "School settings" })).toHaveCount(0);
-  for (const path of ["/admin/settings", "/admin/settings/users", "/admin/settings/roles", "/admin/settings/branches", "/admin/settings/sessions"]) {
+  // With fees.view this user has a menu (Fees), so the settings pages open but offer and show nothing.
+  await page.goto("/admin/settings");
+  await expect(page.locator("main")).toContainText("You do not have access to any settings.");
+  await expect(page.locator("main").getByRole("link")).toHaveCount(0);
+  for (const path of ["/admin/settings/users", "/admin/settings/roles", "/admin/settings/branches", "/admin/settings/sessions"]) {
     await page.goto(path);
-    await expect(page).toHaveURL(/\/home$/);
+    await expect(page.locator("main").getByText("No access", { exact: true })).toBeVisible();
+    await expect(page.locator("main").getByRole("link")).toHaveCount(0);
   }
   expect(await apiLogin(request, temp)).toBe(401);
   expect(await apiLogin(request, NEW_PW)).toBe(200);
