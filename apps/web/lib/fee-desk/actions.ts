@@ -8,7 +8,7 @@ import type { AuthFormState } from "@/lib/auth/form-state";
 import { sessionOwner } from "@/lib/auth/api";
 import { readAmount } from "@/lib/fee-desk/amount";
 import { feeErrorKey } from "@/lib/fee-desk/errors";
-import { feeMessage } from "@/lib/fee-desk/message";
+import { feeMessage, writeMessage } from "@/lib/fee-desk/message";
 import { getT } from "@/lib/i18n";
 import { isForwardedAction, isPlatformRequest } from "@/lib/platform/request";
 import { UUID_RE, scall, signal } from "@/lib/school/api";
@@ -53,7 +53,7 @@ export async function saveHead(_prev: AuthFormState, fd: FormData): Promise<Auth
       ? c.PATCH("/api/v1/fees/heads/{head_id}", { params: { path: { head_id: id } }, body: parsed.data, signal: signal() })
       : c.POST("/api/v1/fees/heads", { body: parsed.data, signal: signal() }),
   );
-  if (r.kind !== "ok") return { error: feeMessage(r), values: raw };
+  if (r.kind !== "ok") return { error: writeMessage(r), values: raw };
   refresh();
   return { done: true };
 }
@@ -64,7 +64,7 @@ export async function setHeadActive(_prev: AuthFormState, fd: FormData): Promise
   if (!UUID_RE.test(id)) return { error: generic() };
   const is_active = field(fd, "active") === "1";
   const r = await scall((c) => c.PATCH("/api/v1/fees/heads/{head_id}", { params: { path: { head_id: id } }, body: { is_active }, signal: signal() }));
-  if (r.kind !== "ok") return { error: feeMessage(r) };
+  if (r.kind !== "ok") return { error: writeMessage(r) };
   refresh();
   return { done: true };
 }
@@ -90,7 +90,7 @@ export async function saveClassFees(_prev: AuthFormState, fd: FormData): Promise
   }
   if (Object.keys(fields).length > 0) return { fields, values };
   const r = await scall((c) => c.PUT("/api/v1/fees/structures/{class_id}", { params: { path: { class_id: classId } }, body: { items }, signal: signal() }));
-  if (r.kind !== "ok") return { error: feeMessage(r), values };
+  if (r.kind !== "ok") return { error: writeMessage(r), values };
   refresh();
   return { done: true, values };
 }
@@ -121,7 +121,7 @@ export async function generateChallans(input: GenerateInput): Promise<GenerateRe
   const parsed = generateSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: getT()("fd.gen.fill") };
   const r = await scall((c) => c.POST("/api/v1/fees/challans/generate", { body: parsed.data, signal: signal() }));
-  if (r.kind !== "ok") return { ok: false, error: feeMessage(r) };
+  if (r.kind !== "ok") return { ok: false, error: writeMessage(r) };
   refresh();
   return { ok: true, created: r.data.created, skipped: r.data.skipped_existing, held: r.data.held_count, total_minor: r.data.total_minor };
 }
@@ -135,7 +135,7 @@ export async function voidChallan(_prev: AuthFormState, fd: FormData): Promise<A
   if (!UUID_RE.test(id)) return { error: generic() };
   if (!reason.success) return { error: getT()("fd.err.reason") };
   const r = await scall((c) => c.POST("/api/v1/fees/challans/{challan_id}/void", { params: { path: { challan_id: id } }, body: { reason: reason.data }, signal: signal() }));
-  if (r.kind !== "ok") return { error: feeMessage(r), values: { reason: reason.data } };
+  if (r.kind !== "ok") return { error: writeMessage(r), values: { reason: reason.data } };
   refresh();
   return { done: true };
 }
@@ -206,7 +206,7 @@ export async function reversePayment(_prev: AuthFormState, fd: FormData): Promis
   const r = await scall((c) => c.POST("/api/v1/fees/payments/{payment_id}/reverse", { params: { path: { payment_id: id } }, body: { reason: reason.data }, signal: signal() }));
   if (r.kind !== "ok") {
     refresh();
-    return { error: feeMessage(r), values: { reason: reason.data } };
+    return { error: writeMessage(r), values: { reason: reason.data } };
   }
   refresh();
   redirect(`/admin/fees/receipts/${r.data.id}`);

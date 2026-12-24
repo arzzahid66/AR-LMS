@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { AuthFormState } from "@/lib/auth/form-state";
 import { discountSchema, readPercent, type DiscountInput } from "@/lib/fee-desk/discount";
-import { feeMessage } from "@/lib/fee-desk/message";
+import { feeErrorKey } from "@/lib/fee-desk/errors";
+import { writeMessage } from "@/lib/fee-desk/message";
 import { getT } from "@/lib/i18n";
 import { isForwardedAction, isPlatformRequest } from "@/lib/platform/request";
 import { UUID_RE, scall, signal } from "@/lib/school/api";
@@ -31,7 +32,7 @@ export async function createDiscount(input: DiscountInput): Promise<CreateResult
   const parsed = discountSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: getT()("sch.err.generic") };
   const r = await scall((c) => c.POST("/api/v1/fees/discounts", { body: parsed.data, signal: signal() }));
-  if (r.kind !== "ok") return { ok: false, error: feeMessage(r) };
+  if (r.kind !== "ok") return { ok: false, error: writeMessage(r) };
   refresh();
   return { ok: true, status: r.data.status === "approved" ? "approved" : "pending" };
 }
@@ -56,7 +57,10 @@ export async function decideDiscount(_prev: AuthFormState, fd: FormData): Promis
         ? c.POST("/api/v1/fees/discounts/{discount_id}/reject", init)
         : c.POST("/api/v1/fees/discounts/{discount_id}/end", init),
   );
-  if (r.kind !== "ok") return { error: feeMessage(r), values: { reason } };
+  if (r.kind !== "ok") {
+    const stale = r.kind === "invalid" && feeErrorKey(r.detail) === "fd.err.discountChanged";
+    return { error: writeMessage(r), values: { reason }, stale };
+  }
   refresh();
   const tab = field(fd, "tab");
   if (!TABS.includes(tab)) return { done: true };
@@ -71,7 +75,7 @@ export async function saveDiscountLimit(_prev: AuthFormState, fd: FormData): Pro
   const limit = text === "0" ? 0 : readPercent(text);
   if (limit === null) return { fields: { limit_pct: t("fd.disc.limitError") }, values: { limit_pct: text } };
   const r = await scall((c) => c.PUT("/api/v1/fees/discount-settings", { body: { limit_pct: limit }, signal: signal() }));
-  if (r.kind !== "ok") return { error: feeMessage(r), values: { limit_pct: text } };
+  if (r.kind !== "ok") return { error: writeMessage(r), values: { limit_pct: text } };
   refresh();
   return { done: true, values: { limit_pct: String(limit) } };
 }

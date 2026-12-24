@@ -66,14 +66,14 @@ export function GenerateForm({ classes, today }: { classes: ClassChoice[]; today
   const [pending, start] = useTransition();
   const chosen = classes.find((c) => c.id === classId) ?? classes[0]!;
 
-  const run = (work: () => Promise<void>) => {
+  const run = (work: () => Promise<void>, lost: "sch.err.unavailable" | "fd.err.noAnswer" = "sch.err.unavailable") => {
     setError("");
     start(async () => {
       try {
         await work();
       } catch (e) {
         unstable_rethrow(e);
-        setError(t("sch.err.unavailable"));
+        setError(t(lost));
       }
     });
   };
@@ -94,7 +94,7 @@ export function GenerateForm({ classes, today }: { classes: ClassChoice[]; today
       const r = await generateChallans(input);
       if (r.ok) setStep({ kind: "done", period: input.period, created: r.created, skipped: r.skipped, held: r.held, total_minor: r.total_minor });
       else setError(r.error);
-    });
+    }, "fd.err.noAnswer");
 
   if (step.kind === "done") {
     return (

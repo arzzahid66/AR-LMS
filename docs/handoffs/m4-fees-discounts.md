@@ -159,3 +159,10 @@ Challans: preview students have `discounts`, `total_minor`, `held_heads`, state 
 - **Not tested:** real phone, printer, Safari/Firefox; Urdu UI (only Urdu data); "fees changed, try again" on screen; parent role on discount screens.
 - **State after:** ledger mismatches 0 (al-noor 60, city-grammar 212 challans); city-grammar fees off, limit 0; al-noor session 2026-27, December ungenerated, today unmarked, its two discounts unchanged.
 - **Try (after B1):** see the QA note in `m4-fees-reports.md`; then as `accountant` ask from a student page, as `admin` approve at `/admin/fees/discounts`.
+
+## Frontend (fix B1-B3, R1)
+**Verdict: FIXED.** eslint, tsc clean; vitest 138 passed. `e2e:api` (3210): 15, 18, 19 passed; 20 + 21 re-run 18 passed.
+- B1: void/reverse, setup heads and class fees, generate and discount forms keep the input; a lost answer says "we do not know if this was done. Reload and check first". Spec 21's B1 test unchanged, passes.
+- B2: a month with a discount or earlier payment reads: discounts, month total, paid earlier, paid now. B3: the losing approver gets the message and only "Reload".
+- R1: "Total of the classes below". `permission-matrix` uses `text-start`. B2 and B3 checks added to spec 21.
+- First run: 40 passed, 1 failed (spec 20: the longer offline message was 99% on screen at 360x640), 2 not run; message shortened.

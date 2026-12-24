@@ -31,7 +31,7 @@ export function PermissionMatrix({ roleId, catalog, granted, readOnly }: { roleI
         <input type="hidden" name="role_id" value={roleId} />
         <table className="w-full text-sm">
           <thead>
-            <tr className="text-left text-muted-foreground">
+            <tr className="text-start text-muted-foreground">
               <th scope="col" className="py-1 font-medium">
                 {t("sch.roles.area")}
               </th>
@@ -48,7 +48,7 @@ export function PermissionMatrix({ roleId, catalog, granted, readOnly }: { roleI
               const name = row.labelKey ? t(row.labelKey) : row.area;
               return (
                 <tr key={row.area} className="border-t">
-                  <th scope="row" className="py-1 pe-2 text-left font-medium">
+                  <th scope="row" className="py-1 pe-2 text-start font-medium">
                     {name}
                   </th>
                   <td className="text-center">{cell(row.view, `${name}: ${t("sch.perm.view")}`)}</td>

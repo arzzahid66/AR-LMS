@@ -323,6 +323,10 @@ test("two approvers at once, the same approver in two tabs, and a double tap: on
   console.log("stale tab saw:", JSON.stringify(await said(second)), "still offers confirm:", await confirm(second, "B").count());
   await errorScreen(second);
   await expect(main(second)).not.toContainText("Discount approved.");
+  // B3: the loser is told, and nothing is left to confirm until a reload.
+  await expect(main(second).getByRole("alert")).toContainText("already changed by someone else");
+  await expect(confirm(second, "B")).toHaveCount(0);
+  await expect(card(second, "B").getByRole("button", { name: "Reload" })).toBeVisible();
   await second.close();
   expect((await listFor(request, "B"))[0]).toMatchObject({ status: "approved" });
 
@@ -408,6 +412,16 @@ test("next month: ended discount, moved student and previous balance, then arrea
   expect((await pay(request, students.A, owedA + FULL)).status()).toBe(201);
   const paid = 100000 + owedA + FULL;
   await agree(request, "arrears paid", { billed: { [lastMonth]: LAST, [thisMonth]: NOW }, paid });
+
+  // B2: the receipt that finishes A's part-paid month reads as a sum: month total = paid earlier + paid now.
+  await signIn(page, "accountant");
+  const receipts = (await history(request, "A")).payments;
+  const last = receipts.find((p) => p.amount_minor === owedA + FULL)!;
+  await page.goto(`/admin/fees/receipts/${last.id}`);
+  const oldMonth = main(page).getByRole("region", { name: new RegExp((await live(request, "A", lastMonth)).challan_no) });
+  for (const [label, value] of [["Month total after discount", rs(T - 66666 + R)], ["Paid earlier", rs(100000)], ["Paid now", rs(owedA)]] as const) {
+    await expect(oldMonth.locator("dl > div").filter({ has: page.locator("dt", { hasText: label }) }).locator("dd"), label).toHaveText(value);
+  }
 
   // The screens say the same as the API, on a phone and a desktop.
   await signIn(page, "principal");

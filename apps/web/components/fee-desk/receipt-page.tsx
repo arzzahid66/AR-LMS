@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Fragment } from "react";
 import { FeeProblem, Line, rupees } from "@/components/fee-desk/bits";
 import { PrintButton } from "@/components/fee-desk/print-button";
 import { ReasonForm } from "@/components/fee-desk/reason-form";
 import { NoAccess, PageHeader } from "@/components/school/bits";
 import { buttonVariants } from "@/components/ui/button";
+import { paidBefore } from "@/lib/fee-desk/receipt";
 import { formatDateTime, formatMonth } from "@/lib/format";
 import { getT } from "@/lib/i18n";
 import { formatRupees } from "@/lib/money";
@@ -25,13 +25,15 @@ export async function ApiReceiptPage({ paymentId, repeat }: { paymentId: string;
   const p = r.data;
   const school = await getCurrentTenant();
   const reversal = p.reverses_payment_id !== null;
-  // The discounts inside each month paid for. The receipt stays complete without them.
-  const discounted = new Map(
+  // Discounts and earlier payments of each month paid for. The receipt stays complete without them.
+  const months = new Map(
     await Promise.all(
       p.allocations.map(async (a) => {
         const d = await scall((c) => c.GET("/api/v1/fees/challans/{challan_id}", { params: { path: { challan_id: a.challan_id } }, cache: "no-store", signal: signal() }));
-        const lines = d.kind === "ok" ? d.data.items.filter((i) => i.adjustment_id) : [];
-        return [a.challan_id, d.kind === "ok" && lines.length > 0 ? { lines, total: d.data.total_minor } : null] as const;
+        if (d.kind !== "ok") return [a.challan_id, null] as const;
+        const lines = d.data.items.filter((i) => i.adjustment_id);
+        const earlier = paidBefore(d.data.payments, p.id);
+        return [a.challan_id, lines.length > 0 || earlier !== 0 ? { lines, earlier, total: d.data.total_minor } : null] as const;
       }),
     ),
   );
@@ -78,19 +80,33 @@ export async function ApiReceiptPage({ paymentId, repeat }: { paymentId: string;
           <Line label={t("fd.receipt.by")} value={p.received_by_name} />
         </dl>
         {reversal ? <p className="break-words text-sm">{t("fees.reversalOf", { receipt: p.reverses_receipt_no ?? "", reason: p.reason ?? "" })}</p> : null}
-        <dl className="flex flex-col gap-1 border-t pt-3">
+        <div className="flex flex-col gap-2 border-t pt-3">
           {p.allocations.map((a) => {
-            const d = discounted.get(a.challan_id);
+            const m = months.get(a.challan_id);
+            const month = `${formatMonth(a.period)} (${a.challan_no})`;
+            if (!m)
+              return (
+                <dl key={a.challan_id}>
+                  <Line label={month} value={formatRupees(a.amount_minor)} />
+                </dl>
+              );
+            // A month with a discount or an earlier payment reads as a sum: total, paid earlier, paid now.
             return (
-              <Fragment key={a.challan_id}>
-                <Line label={`${formatMonth(a.period)} (${a.challan_no})`} value={formatRupees(a.amount_minor)} />
-                {d?.lines.map((l) => (
-                  <Line key={l.adjustment_id} label={t("fd.challan.discount", { head: l.description })} value={formatRupees(l.amount_minor)} />
-                ))}
-                {d ? <Line label={t("fd.receipt.monthTotal")} value={formatRupees(d.total)} /> : null}
-              </Fragment>
+              <section key={a.challan_id} aria-label={month} className="flex flex-col gap-1">
+                <p className="text-sm font-semibold">{month}</p>
+                <dl className="flex flex-col gap-1">
+                  {m.lines.map((l) => (
+                    <Line key={l.adjustment_id} label={t("fd.challan.discount", { head: l.description })} value={formatRupees(l.amount_minor)} />
+                  ))}
+                  <Line label={t(m.lines.length > 0 ? "fd.receipt.monthTotal" : "fd.receipt.monthTotalPlain")} value={formatRupees(m.total)} />
+                  {m.earlier !== 0 ? <Line label={t("fd.receipt.paidEarlier")} value={formatRupees(m.earlier)} /> : null}
+                  <Line label={t(reversal ? "fd.receipt.reversedNow" : "fd.receipt.paidNow")} value={formatRupees(a.amount_minor)} />
+                </dl>
+              </section>
             );
           })}
+        </div>
+        <dl className="flex flex-col gap-1">
           <Line label={reversal ? t("fd.receipt.amountReversed") : t("fd.receipt.amount")} value={formatRupees(p.amount_minor)} strong />
         </dl>
         <dl className="flex flex-col gap-1 border-t pt-3">

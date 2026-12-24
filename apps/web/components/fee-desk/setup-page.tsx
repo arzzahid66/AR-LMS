@@ -49,7 +49,7 @@ export async function ApiFeeSetupPage() {
                   <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium underline">{t("fd.setup.edit")}</summary>
                   <div className="flex flex-col gap-3 pt-2">
                     <HeadForm head={h} />
-                    <ActionButton action={setHeadActive} fields={{ head_id: h.id, active: h.is_active ? "0" : "1" }} label={h.is_active ? t("fd.setup.turnOff") : t("fd.setup.turnOn")} />
+                    <ActionButton lostMessage="fd.err.noAnswer" action={setHeadActive} fields={{ head_id: h.id, active: h.is_active ? "0" : "1" }} label={h.is_active ? t("fd.setup.turnOff") : t("fd.setup.turnOn")} />
                   </div>
                 </details>
               ) : null}

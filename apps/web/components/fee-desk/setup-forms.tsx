@@ -10,6 +10,7 @@ import { fieldAria, FormField } from "@/components/ui/form-field";
 import { initialAuthState } from "@/lib/auth/form-state";
 import { saveClassFees, saveHead } from "@/lib/fee-desk/actions";
 import { amountInput } from "@/lib/fee-desk/amount";
+import { keepOnFailure } from "@/lib/fee-desk/offline";
 import { getT } from "@/lib/i18n";
 
 type Head = components["schemas"]["FeeHead"];
@@ -20,7 +21,7 @@ const KINDS = ["primary", "additional"] as const;
 export function HeadForm({ head }: { head?: Head }) {
   const t = getT();
   const id = useId();
-  const [state, formAction, pending] = useActionState(saveHead, initialAuthState);
+  const [state, formAction, pending] = useActionState(keepOnFailure(saveHead, "fd.err.noAnswer"), initialAuthState);
   const ref = useRef<HTMLFormElement>(null);
   useEffect(() => {
     if (state.done && !head) ref.current?.reset();
@@ -72,7 +73,7 @@ export function ClassFeesForm({
   heads: { id: string; name: string; frequency: Head["frequency"]; amount_minor: number | null }[];
 }) {
   const t = getT();
-  const [state, formAction, pending] = useActionState(saveClassFees, initialAuthState);
+  const [state, formAction, pending] = useActionState(keepOnFailure(saveClassFees, "fd.err.noAnswer"), initialAuthState);
   return (
     <form action={formAction} aria-label={t("fd.setup.feesOf", { name: className })} className="flex flex-col gap-3 pt-2">
       <input type="hidden" name="class_id" value={classId} />

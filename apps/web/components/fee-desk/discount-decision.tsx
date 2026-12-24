@@ -26,7 +26,7 @@ export function DiscountDecision({
   list?: { tab: string; student?: string };
 }) {
   const t = getT();
-  const [state, formAction, pending] = useActionState(keepOnFailure(decideDiscount), initialAuthState);
+  const [state, formAction, pending] = useActionState(keepOnFailure(decideDiscount, "fd.err.noAnswer"), initialAuthState);
   const [open, setOpen] = useState<Decision | null>(null);
   // The button that opened the reason box gets the focus back on cancel.
   const [last, setLast] = useState<Decision | null>(null);
@@ -57,20 +57,29 @@ export function DiscountDecision({
       </label>
       <input id={fieldId} name="reason" required maxLength={500} autoFocus defaultValue={state.values?.reason} className={fieldClass} />
       <FormAlert message={state.error} />
-      <Button type="submit" disabled={pending}>
-        {pending ? t("sch.saving") : t(`fd.disc.${key(open)}.confirm`)}
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        disabled={pending}
-        onClick={() => {
-          setLast(open);
-          setOpen(null);
-        }}
-      >
-        {t("fd.cancel")}
-      </Button>
+      {state.stale ? (
+        // Someone else decided first: nothing here can be confirmed any more.
+        <Button type="button" variant="outline" onClick={() => window.location.reload()}>
+          {t("fd.reload")}
+        </Button>
+      ) : (
+        <>
+          <Button type="submit" disabled={pending}>
+            {pending ? t("sch.saving") : t(`fd.disc.${key(open)}.confirm`)}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={pending}
+            onClick={() => {
+              setLast(open);
+              setOpen(null);
+            }}
+          >
+            {t("fd.cancel")}
+          </Button>
+        </>
+      )}
     </form>
   );
 }

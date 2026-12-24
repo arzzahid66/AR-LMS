@@ -7,12 +7,13 @@ import { Card, CardDescription } from "@/components/ui/card";
 import { fieldClass } from "@/components/ui/field";
 import { initialAuthState } from "@/lib/auth/form-state";
 import { reversePayment, voidChallan } from "@/lib/fee-desk/actions";
+import { keepOnFailure } from "@/lib/fee-desk/offline";
 import { getT } from "@/lib/i18n";
 
 /** A destructive fee action: the first button opens the warning and the reason box, the second one does it. */
 export function ReasonForm({ kind, id, warning }: { kind: "reverse" | "void"; id: string; warning: string }) {
   const t = getT();
-  const [state, formAction, pending] = useActionState(kind === "reverse" ? reversePayment : voidChallan, initialAuthState);
+  const [state, formAction, pending] = useActionState(keepOnFailure(kind === "reverse" ? reversePayment : voidChallan, "fd.err.noAnswer"), initialAuthState);
   const [open, setOpen] = useState(false);
   const fieldId = useId();
   if (!open) {

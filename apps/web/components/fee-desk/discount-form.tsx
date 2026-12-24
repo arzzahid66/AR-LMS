@@ -83,7 +83,7 @@ export function DiscountForm({ studentId, heads, limitPct, ownAuto, month }: { s
         setReason("");
       } catch (e) {
         unstable_rethrow(e);
-        setError(t("sch.err.unavailable"));
+        setError(t("fd.err.noAnswer"));
       }
     });
   };

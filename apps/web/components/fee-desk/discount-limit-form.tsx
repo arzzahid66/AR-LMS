@@ -14,7 +14,7 @@ import { getT } from "@/lib/i18n";
 export function DiscountLimitForm({ limit }: { limit: number }) {
   const t = getT();
   const id = useId();
-  const [state, formAction, pending] = useActionState(keepOnFailure(saveDiscountLimit), initialAuthState);
+  const [state, formAction, pending] = useActionState(keepOnFailure(saveDiscountLimit, "fd.err.noAnswer"), initialAuthState);
   const error = state.fields?.limit_pct;
   const value = state.values?.limit_pct ?? String(limit);
   return (

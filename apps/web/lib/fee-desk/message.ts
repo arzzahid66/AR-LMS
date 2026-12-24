@@ -13,3 +13,8 @@ export function feeMessage(r: Exclude<SResult<unknown>, { kind: "ok" }>): string
   if (r.kind === "forbidden") return t("sch.err.forbidden");
   return r.detail ? t("sch.err.rejected", { detail: r.detail }) : t("sch.err.generic");
 }
+
+/** For a write: with no answer we cannot say it did not happen. */
+export function writeMessage(r: Exclude<SResult<unknown>, { kind: "ok" }>): string {
+  return r.kind === "unavailable" ? getT()("fd.err.noAnswer") : feeMessage(r);
+}
