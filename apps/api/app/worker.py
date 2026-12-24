@@ -5,6 +5,7 @@ needs no JWT secret. Arq does not catch up a run missed while the worker was dow
 then shows when it was last checked.
 """
 
+import json
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -28,6 +29,12 @@ class JobSettings(BaseSettings):
 settings = JobSettings()
 
 
+def pack_job(data: dict[str, Any]) -> bytes:
+    """JSON, never Arq's default pickle: whoever can write to Redis must not be able to run code
+    here. default=str: a failed job's result is an exception."""
+    return json.dumps(data, default=str).encode()
+
+
 async def startup(ctx: dict[Any, Any]) -> None:
     ctx["engine"] = create_engine(settings.database_url.get_secret_value())
 
@@ -49,6 +56,8 @@ class WorkerSettings:
     cron_jobs = [cron(fee_integrity_check, hour=settings.fee_check_hour, minute=0, timeout=3600)]
     timezone = ZoneInfo("Asia/Karachi")
     redis_settings = RedisSettings.from_dsn(settings.redis_url.get_secret_value())
+    job_serializer = pack_job
+    job_deserializer = json.loads
     on_startup = startup
     on_shutdown = shutdown
     health_check_interval = 60  # for `arq --check`

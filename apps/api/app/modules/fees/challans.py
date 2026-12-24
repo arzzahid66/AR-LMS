@@ -285,6 +285,12 @@ async def generate(conn: Conn, body: GenerateRequest, issue_date: date) -> Gener
             )
         ).scalar_one_or_none()
         if challan_id is None:  # made meanwhile by another class's run (student moved)
+            # hand the number back (the counter row is still ours): the fee check counts on it
+            await conn.execute(
+                text(
+                    "UPDATE number_sequences SET last_value = last_value - 1 WHERE key = 'challan'"
+                )
+            )
             continue
         await _insert_lines(conn, challan_id, planned.items)
         await _insert_lines(conn, challan_id, student.discounts)  # after their charges

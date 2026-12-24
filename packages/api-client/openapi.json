@@ -2180,6 +2180,10 @@
           "total": {
             "title": "Total",
             "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2188,6 +2192,7 @@
           "stale",
           "findings",
           "total",
+          "truncated",
           "page",
           "page_size"
         ],
@@ -2220,12 +2225,12 @@
             "title": "Challan No"
           },
           "expected": {
-            "description": "Paisa; for reversed_twice a count",
+            "description": "Paisa; a count for reversed_twice and *_count",
             "title": "Expected",
             "type": "integer"
           },
           "found": {
-            "description": "Paisa; for reversed_twice a count",
+            "description": "Paisa; a count for reversed_twice and *_count",
             "title": "Found",
             "type": "integer"
           },
@@ -2242,7 +2247,11 @@
               "allocation_sign",
               "reversal_mirror",
               "reversal_allocations",
-              "reversed_twice"
+              "reversed_twice",
+              "receipt_count",
+              "challan_count",
+              "orphan_allocation",
+              "orphan_line"
             ],
             "title": "Kind",
             "type": "string"

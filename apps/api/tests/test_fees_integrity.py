@@ -5,20 +5,24 @@ triggers off (test database only) and must be found; a clean ledger must give no
 
 import json
 import logging
+import pickle
 from contextlib import suppress
+from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from arq.jobs import DeserializationError, deserialize_job_raw, serialize_job
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.core.db import create_engine
-from app.modules.fees import integrity
+from app.modules.fees import challans, integrity
 from app.platform.config import get_platform_settings
 from app.worker import WorkerSettings, fee_integrity_check
+from scripts.fee_check import exit_code
 from scripts.fee_check import run as run_cli
 from tests.conftest import TEST_USER_ID, School, set_context
 from tests.test_attendance_api import _h, _user
@@ -33,6 +37,7 @@ LEDGER = (
     "fee_challan_previous",
     "payments",
     "payment_allocations",
+    "student_fee_adjustments",
 )
 
 
@@ -297,6 +302,7 @@ async def test_planted_mismatch_is_found(
     assert {x["kind"] for x in body["findings"]} == {k for k, *_ in want}
     for x in body["findings"]:
         assert (x["challan_no"] is None) != (x["receipt_no"] is None)
+    assert body["truncated"] is False
     # the other school sees only its own, clean, result
     theirs = await api_check(client, other)
     assert (theirs["latest"]["status"], theirs["findings"]) == ("ok", [])
@@ -547,3 +553,292 @@ async def test_worker_and_cli(
         with suppress(SystemExit):
             await run_cli(unknown)
             pytest.fail("unknown school accepted")
+
+
+# ---- Security review S1-S4, S6 ----
+
+# A current challan nothing is allocated to (its payment was reversed against the older one).
+UNPAID = (
+    "SELECT c.id FROM fee_challans c WHERE c.student_id = :s AND c.period = :p"
+    " AND c.voided_at IS NULL"
+)
+
+
+async def run_check(app_engine: AsyncEngine, school: School) -> str:
+    return (await integrity.check_school(app_engine, school.id)).status
+
+
+@pytest.mark.parametrize("record", ["receipt_count", "challan_count"])
+async def test_removed_record_is_found_by_the_counter(
+    record: str,
+    client: httpx.AsyncClient,
+    owner_engine: AsyncEngine,
+    app_engine: AsyncEngine,
+    two_schools: tuple[School, School],
+) -> None:
+    """A payment or challan deleted together with everything under it: every sum still adds up."""
+    a = two_schools[0]
+    f = await ledger(client, owner_engine, a)
+    if record == "receipt_count":
+        await tamper(
+            owner_engine,
+            a,
+            f"DELETE FROM payment_allocations WHERE payment_id = {PART_PAYMENT}",
+            "DELETE FROM payments WHERE amount_minor = 1000",
+        )
+        want: set[tuple[str, Any, int, int]] = {(record, None, 4, 3)}
+    else:
+        gone = await one_value(owner_engine, a, UNPAID, s=f.students[1], p=f.period)
+        await tamper(
+            owner_engine,
+            a,
+            "DELETE FROM fee_challan_previous WHERE challan_id = :c",
+            "DELETE FROM fee_challan_items WHERE challan_id = :c",
+            "DELETE FROM fee_challans WHERE id = :c",
+            c=gone,
+        )
+        want = {(record, None, 6, 5)}
+    assert await run_check(app_engine, a) == "mismatch"
+    assert await found(owner_engine, a) == want
+    body = await api_check(client, f)
+    [finding] = body["findings"]
+    assert (finding["kind"], finding["challan_id"], finding["payment_id"]) == (record, None, None)
+
+
+# name -> (the foreign key to drop and restore, statement leaving orphans, expected kinds)
+ORPHANS = {
+    "allocation_without_payment": (
+        "payment_allocations",
+        "payment_id",
+        "payments",
+        f"DELETE FROM payments WHERE id = {PART_PAYMENT}",
+        {"orphan_allocation", "receipt_count"},
+    ),
+    "rows_without_challan": (
+        "fee_challan_items",
+        "challan_id",
+        "fee_challans",
+        f"DELETE FROM fee_challans WHERE id = {PART}",
+        {"orphan_allocation", "orphan_line", "previous_balance", "challan_count"},
+    ),
+    "discount_line_without_discount": (
+        "fee_challan_items",
+        "adjustment_id",
+        "student_fee_adjustments",
+        "DELETE FROM student_fee_adjustments",
+        {"discount_line"},
+    ),
+    "reversal_without_original": (
+        "payments",
+        "reverses_payment_id",
+        "payments",
+        "DELETE FROM payments WHERE id IN (SELECT reverses_payment_id FROM payments)",
+        {"reversal_mirror", "orphan_allocation", "receipt_count"},
+    ),
+}
+
+
+@pytest.mark.parametrize("name", ORPHANS)
+async def test_orphan_rows_are_found(
+    name: str,
+    client: httpx.AsyncClient,
+    owner_engine: AsyncEngine,
+    app_engine: AsyncEngine,
+    two_schools: tuple[School, School],
+) -> None:
+    a = two_schools[0]
+    f = await ledger(client, owner_engine, a)
+    table, column, parent, delete, kinds = ORPHANS[name]
+    # every foreign key on rows pointing at the deleted one, as after a restore without them
+    keys = await rows(
+        owner_engine,
+        a,
+        "SELECT conrelid::regclass::text AS tbl, conname, pg_get_constraintdef(oid) AS ddl"
+        " FROM pg_constraint WHERE contype = 'f' AND confrelid = CAST(:p AS regclass)",
+        p=parent,
+    )
+    assert any(k.tbl == table and column in k.ddl for k in keys)
+    try:
+        drop = [f"ALTER TABLE {k.tbl} DROP CONSTRAINT {k.conname}" for k in keys]
+        await tamper(owner_engine, a, *drop, delete)
+        assert await run_check(app_engine, a) == "mismatch"
+        assert {k for k, *_ in await found(owner_engine, a)} == kinds
+        body = await api_check(client, f)
+        assert {x["kind"] for x in body["findings"]} == kinds
+    finally:
+        # NOT VALID: the orphans stay until the school is dropped
+        restore = [
+            f"ALTER TABLE {k.tbl} ADD CONSTRAINT {k.conname} {k.ddl} NOT VALID" for k in keys
+        ]
+        await tamper(owner_engine, a, *restore)
+
+
+async def test_a_skipped_challan_takes_no_number(
+    client: httpx.AsyncClient,
+    owner_engine: AsyncEngine,
+    app_engine: AsyncEngine,
+    two_schools: tuple[School, School],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Generation skips a student who got a challan meanwhile: the counter must not move."""
+    a = two_schools[0]
+    f = await setup_fees(client, owner_engine, a)
+    await generate(client, f)
+    real = challans.plan
+
+    async def stale(*args: Any, **kw: Any) -> Any:
+        planned = await real(*args, **kw)
+        for student in planned.students:  # as if planned before the other run committed
+            student.state, student.total_minor = "new", TUITION
+        return planned
+
+    monkeypatch.setattr(challans, "plan", stale)
+    assert (await generate(client, f))["created"] == 0
+    monkeypatch.undo()
+    assert (await generate(client, f, period=f.month(1)))["created"] == 3
+    assert await run_check(app_engine, a) == "ok"
+
+
+async def test_app_cannot_date_a_run(
+    client: httpx.AsyncClient,
+    owner_engine: AsyncEngine,
+    app_engine: AsyncEngine,
+    two_schools: tuple[School, School],
+) -> None:
+    a = two_schools[0]
+    f = await ledger(client, owner_engine, a)
+    async with app_engine.begin() as conn:
+        await set_context(conn, a.id, TEST_USER_ID)
+        forged = await conn.execute(
+            text(
+                "INSERT INTO fee_integrity_runs (started_at, finished_at, status,"
+                " challans_checked, payments_checked, mismatch_count) VALUES ('2036-01-01',"
+                " '2036-01-01', 'ok', 0, 0, 0) RETURNING started_at = now() AS stamped,"
+                " finished_at < now() + interval '1 minute' AS truthful"
+            )
+        )
+        assert tuple(forged.one()) == (True, True)
+    await tamper(
+        owner_engine, a, f"UPDATE payments SET amount_minor = 1005 WHERE id = {PART_PAYMENT}"
+    )
+    assert await run_check(app_engine, a) == "mismatch"
+    assert (await api_check(client, f))["latest"]["status"] == "mismatch"
+
+
+async def test_stored_findings_are_capped(
+    client: httpx.AsyncClient,
+    owner_engine: AsyncEngine,
+    app_engine: AsyncEngine,
+    two_schools: tuple[School, School],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    a = two_schools[0]
+    f = await ledger(client, owner_engine, a)
+    await tamper(owner_engine, a, "UPDATE fee_challans SET total_minor = total_minor + 1")
+    monkeypatch.setattr(integrity, "MAX_STORED", 2)
+    outcome = await integrity.check_school(app_engine, a.id)
+    assert outcome.mismatches > 2
+    body = await api_check(client, f)
+    assert body["latest"]["mismatch_count"] == outcome.mismatches
+    assert (body["total"], len(body["findings"]), body["truncated"]) == (2, 2, True)
+
+
+async def test_void_during_the_check_does_not_lose_the_mismatch(
+    client: httpx.AsyncClient,
+    owner_engine: AsyncEngine,
+    app_engine: AsyncEngine,
+    two_schools: tuple[School, School],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    a = two_schools[0]
+    f = await ledger(client, owner_engine, a)
+    bad = await one_value(owner_engine, a, UNPAID, s=f.students[1], p=f.period)
+    await tamper(
+        owner_engine,
+        a,
+        "UPDATE fee_challans SET total_minor = total_minor + 1 WHERE id = :c",
+        c=bad,
+    )
+    execute = AsyncConnection.execute
+    voids: list[int] = []
+
+    async def hooked(self: AsyncConnection, statement: Any, *args: Any, **kw: Any) -> Any:
+        result = await execute(self, statement, *args, **kw)
+        if not voids and "items AS" in str(statement):
+            voids.append(0)
+            r = await client.post(f"{F}/challans/{bad}/void", headers=f.h, json={"reason": "x"})
+            voids[0] = r.status_code
+        return result
+
+    monkeypatch.setattr(AsyncConnection, "execute", hooked)
+    assert await run_check(app_engine, a) == "mismatch"
+    assert voids == [200]
+    assert {(k, r) for k, r, *_ in await found(owner_engine, a)} == {("challan_total", bad)}
+
+
+@pytest.mark.parametrize(("failures", "status"), [(1, "ok"), (2, "failed")])
+async def test_deadlock_is_retried_once(
+    failures: int,
+    status: str,
+    client: httpx.AsyncClient,
+    owner_engine: AsyncEngine,
+    app_engine: AsyncEngine,
+    two_schools: tuple[School, School],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    a = two_schools[0]
+    await setup_fees(client, owner_engine, a)
+    real = integrity._read
+    calls = 0
+
+    class Deadlock(Exception):
+        sqlstate = "40P01"
+
+    async def flaky(engine: AsyncEngine, tenant_id: UUID) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls <= failures:
+            raise DBAPIError("x", None, Deadlock())
+        return await real(engine, tenant_id)
+
+    monkeypatch.setattr(integrity, "_read", flaky)
+    assert await run_check(app_engine, a) == status
+    assert calls == 2
+    assert await one_value(owner_engine, a, "SELECT count(*) FROM fee_integrity_runs") == 1
+
+
+async def test_discount_approved_after_the_challan(
+    client: httpx.AsyncClient,
+    owner_engine: AsyncEngine,
+    app_engine: AsyncEngine,
+    two_schools: tuple[School, School],
+) -> None:
+    a = two_schools[0]
+    await ledger(client, owner_engine, a)
+    later = (
+        "UPDATE student_fee_adjustments SET decided_at = (SELECT min(created_at)"
+        " FROM fee_challans) + CAST(:late AS interval)"
+    )
+    await tamper(owner_engine, a, later, late=timedelta(minutes=1))  # overlap: fine
+    assert await run_check(app_engine, a) == "ok"
+    await tamper(owner_engine, a, later, late=timedelta(hours=1))
+    assert await run_check(app_engine, a) == "mismatch"
+    assert {k for k, *_ in await found(owner_engine, a)} == {"discount_line"}
+
+
+def test_cli_exit_codes() -> None:
+    def code(one: bool, *statuses: Any) -> int:
+        return exit_code([integrity.Outcome(uuid4(), s) for s in statuses], one)
+
+    assert (code(False, "ok", "off"), code(True, "ok")) == (0, 0)
+    assert (code(True, "off"), code(True, "busy"), code(False, "ok", "busy")) == (3, 3, 3)
+    assert (code(False, "busy", "failed"), code(True, "mismatch")) == (1, 1)
+
+
+def test_jobs_are_json_never_pickle() -> None:
+    packed = serialize_job("cron:x", (), {}, 1, 2, serializer=WorkerSettings.job_serializer)
+    job = deserialize_job_raw(packed, deserializer=WorkerSettings.job_deserializer)
+    assert job[0] == "cron:x" and json.loads(packed)["f"] == "cron:x"
+    with pytest.raises(DeserializationError):
+        deserialize_job_raw(pickle.dumps({"f": "x"}), deserializer=WorkerSettings.job_deserializer)
+    assert b"boom" in WorkerSettings.job_serializer({"r": ValueError("boom")})

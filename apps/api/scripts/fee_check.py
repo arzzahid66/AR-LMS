@@ -3,7 +3,8 @@
     python -m scripts.fee_check --all
     python -m scripts.fee_check --school al-noor.localhost      (a school's host or id)
 
-Uses DATABASE_URL (fss_app). Exit code 1 if any school has a mismatch or could not be checked.
+Uses DATABASE_URL (fss_app). Exit code: 0 checked and fine; 1 a mismatch or a failed check;
+3 not checked (another run holds the school, or --school has the fees module off).
 """
 
 import argparse
@@ -49,16 +50,24 @@ async def run(school: str | None) -> list[Outcome]:
         await engine.dispose()
 
 
+def exit_code(outcomes: list[Outcome], one_school: bool) -> int:
+    seen = {o.status for o in outcomes}
+    if seen & {"mismatch", "failed"}:
+        return 1
+    # with --all, schools without the module are expected to be skipped
+    return 3 if "busy" in seen or (one_school and "off" in seen) else 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the fee integrity check now.")
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--all", action="store_true", help="every school with fees on")
     target.add_argument("--school", help="one school: its host or id")
-    outcomes = asyncio.run(run(parser.parse_args().school))
+    school = parser.parse_args().school
+    outcomes = asyncio.run(run(school))
     for o in outcomes:
         print(f"{o.tenant_id} {o.status} mismatches={o.mismatches}")
-    if any(o.status in ("mismatch", "failed") for o in outcomes):
-        raise SystemExit(1)
+    raise SystemExit(exit_code(outcomes, school is not None))
 
 
 if __name__ == "__main__":

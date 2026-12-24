@@ -2454,6 +2454,8 @@ export interface components {
             stale: boolean;
             /** Total */
             total: number;
+            /** Truncated */
+            truncated: boolean;
         };
         /** FeeCheckFinding */
         FeeCheckFinding: {
@@ -2463,19 +2465,19 @@ export interface components {
             challan_no: string | null;
             /**
              * Expected
-             * @description Paisa; for reversed_twice a count
+             * @description Paisa; a count for reversed_twice and *_count
              */
             expected: number;
             /**
              * Found
-             * @description Paisa; for reversed_twice a count
+             * @description Paisa; a count for reversed_twice and *_count
              */
             found: number;
             /**
              * Kind
              * @enum {string}
              */
-            kind: "challan_total" | "over_paid" | "negative_paid" | "void_paid" | "discount_line" | "previous_balance" | "payment_allocations" | "allocation_student" | "allocation_sign" | "reversal_mirror" | "reversal_allocations" | "reversed_twice";
+            kind: "challan_total" | "over_paid" | "negative_paid" | "void_paid" | "discount_line" | "previous_balance" | "payment_allocations" | "allocation_student" | "allocation_sign" | "reversal_mirror" | "reversal_allocations" | "reversed_twice" | "receipt_count" | "challan_count" | "orphan_allocation" | "orphan_line";
             /** Payment Id */
             payment_id: string | null;
             /** Receipt No */
