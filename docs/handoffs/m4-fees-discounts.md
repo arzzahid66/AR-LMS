@@ -144,3 +144,18 @@ Challans: preview students have `discounts`, `total_minor`, `held_heads`, state 
 - **Failed runs while working:** spec 20 failed 4 times (test data outside the session and a wrong message filter; the focus defects above; print width, see reports).
 - **Screens:** `docs/handoffs/screens/m4-fees-discounts/`.
 - **Dev data (city-grammar):** class "Mobile Screens" (2 students, challans for the session, 1 payment, discounts, 1 voided challan), heads "Screens ..."; specs 16/18/19 added their usual rows. Limit restored, fees off. al-noor only read.
+
+## QA
+**Verdict: SEND BACK** to fss-frontend (one reproducible failing test, B1; small fix). Money, permissions and isolation: no defect found.
+- **Added** `apps/web/e2e-api/21-fees-final-api.spec.ts` (12 tests): request -> approval -> generate -> void/regenerate -> part pay -> reversal -> ended discount + moved student -> arrears, with ledger = collection = month summary = fee list = CSVs to the paisa after every step; two approvers, two tabs, double tap, back, signed out, offline, view-only, teacher, branch, other school, module off.
+- **Runs:** eslint, tsc clean; client up to date; vitest 136 passed; API 190 passed, 0 failed (4 shards); `e2e` mock 89 passed.
+- **`e2e:api` full (port 3210):** 176 passed, 1 failed, 1 did not run, 3 skipped (need a stopped service or lock an account).
+  - The failure (21 module off, 401 on the module switch) and the module left on: the platform container on :8001 was recreated mid-run for a DB password change (lead). Switched off by hand, re-ran spec 21: **11 passed, 1 failed (B1)**, module-off passes, module off afterwards.
+  - Earlier spec 21 runs failed twice from my own test (CSV parser; "empty" month had other specs' data), fixed.
+- **B1, low-medium, fss-frontend** (`components/fee-desk/reason-form.tsx`): open a challan (or receipt) as principal, Void (or Reverse), type a reason, lose the connection, confirm. Expected: inline message, reason kept (as approve/reject do). Actual: "Something went wrong ... contact your school office", reason lost. Nothing is written. Older than this slice, on its screens. Fix: wrap the action in `keepOnFailure`.
+- **B2, low, fss-frontend** (`receipt-page.tsx`, ~86-90): receipt that finishes a part-paid month reads "November Rs 2,333.35 / Discount -Rs 666.66 / Month total after discount Rs 3,333.35", which looks like a wrong sum. Fix: label the first figure as paid now.
+- **B3, low, fss-frontend:** the approver who loses a race (or a stale tab) is told to reload, but "Confirm approval" stays on the card. Only one decision is stored.
+- **MCP + print check (city-grammar, 360 and 1280):** student page, list, challan with long Urdu name and previous balance, receipt; challan and receipt print on one A4.
+- **Not tested:** real phone, printer, Safari/Firefox; Urdu UI (only Urdu data); "fees changed, try again" on screen; parent role on discount screens.
+- **State after:** ledger mismatches 0 (al-noor 60, city-grammar 212 challans); city-grammar fees off, limit 0; al-noor session 2026-27, December ungenerated, today unmarked, its two discounts unchanged.
+- **Try (after B1):** see the QA note in `m4-fees-reports.md`; then as `accountant` ask from a student page, as `admin` approve at `/admin/fees/discounts`.

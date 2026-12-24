@@ -4,7 +4,7 @@
 - **Branch:** feature/m4-fees-reports (worktree), merged by the lead into feature/m4-fees
 - **Feature flag:** module `fees`
 - **Goal (one line):** the principal sees what was billed, collected and is still due per class and month, and the accountant can match the day's cash with the receipts.
-- **Status:** backend ☑ · security ☑ · frontend ☑ · pwa-mobile ☑ · qa ☐ · owner ☐
+- **Status:** backend ☑ · security ☑ · frontend ☑ · pwa-mobile ☑ · qa ☑ · owner ☐
 
 ## Scope (lead, 2026-12-24)
 Read-only; no new table, no migration. RULES R4 apply: every number is computed from challans, payments and allocations, in paisa.
@@ -102,3 +102,28 @@ Tests on `fss-qa-testdb2`: probes 6 passed (4 + 2; they print results, S1-S5 com
 - **Note, not changed:** on a phone each fee-list card is about one screen tall with 12 billed months. It reads well; a collapsible month list would help a large class.
 - **Not this slice:** no service worker yet, so no offline message of our own on "Show". CSV inside an installed PWA and on a real phone was not tried (desktop Chromium download only).
 - **Run and dev data:** as in `m4-fees-discounts.md` (25 passed). Screens: `docs/handoffs/screens/m4-fees-reports/`.
+
+## Security (web, final)
+**Verdict: PASS.** No critical, high or medium. Covers 26cea38 for this slice and `m4-fees-discounts.md`, by reading only (no browser or API run); vitest 0 failed.
+- **CSV route:** only 3 fixed report names, dates/month/ids re-checked, no caller-chosen address. The token stays on our server; only the file, its name and fixed headers (`no-store`, `nosniff`) go out. Module, `fees.view`, branch and first-login password change are checked by the API; the super admin host gets 404 from `proxy.ts`. A failure returns to the same report page, filters encoded (no header injection or open redirect).
+- **Cross-site use:** another site can at most make a signed-in user download their own file; it cannot read it.
+- **Report pages:** `fees.view` checked, API data only, no raw HTML, nothing cached.
+- **Offline:** a failed call always becomes an error, never "saved". If only the answer was lost, the action may have been done although an error shows; trying again is safe (409, or the same limit saved).
+- **Discount form/card and W1:** texts follow the API's `is_own`, `can_decide`, `own_auto_approval`; unknown rights are now shown. W1 closed; W2 (stale role page, low) stays open.
+- **R1 low, fss-frontend** (`en.ts`, `rep.month.total`): a branch-only user sees "Whole school" above a total of their own branches. No leak, but wrong on a printed report. Fix: say "Total of the classes below".
+
+## QA
+**Verdict: READY FOR OWNER** (reports). The PR for `feature/m4-fees` should still wait for B1 in `m4-fees-discounts.md` (same branch; its test fails in the full suite).
+- **Runs and failures:** as in the QA section of `m4-fees-discounts.md` (API 190 passed; vitest 136; mock e2e 89; API e2e 176 passed, 1 outage failure re-run green, 1 known failure B1; specs 19 and 20 passed).
+- **Checked (spec 21):** collection, month summary, fee list and all CSVs equal the ledger to the paisa after request, approval, generate, void, regenerate, part payment, full payment, reversal, ended discount, moved student and arrears; empty month and class; view-only 200, teacher 403, signed out 401; branch, other school, module off.
+- A moved student's old month stays in the old class's list, the new month in the new one (no double count).
+- **Open, low:** R1 (Security): "Whole school" heading for a branch-only user (read in code, not reproduced by me).
+- **For the owner to know:** a reversal counts under the person who entered it. If the principal reverses the accountant's cash receipt, the accountant's row does not go down; the principal's row shows the minus.
+- **Not tested:** reversal on another day through the screens (covered by `test_fees_reports.py`); CSV opened in Excel; installed PWA or real phone; the under-1-second timing (this PC was busy).
+
+**How to try (dev data only)**
+1. Repo root: `make dev`. Phir web chalayein: `API_URL=http://127.0.0.1:8000 FSS_DEV_TENANT_HEADER=1 FSS_ENV=local pnpm --filter web exec next dev -p 3210`
+2. Kholein `http://localhost:3210/login?school=al-noor`, user `admin`, password seed wala (dev test login).
+3. Fees -> "Fee reports". "Collection" mein aaj ya is mahine ka paisa; "Month summary" mein month chunein, class par tap karein to us ke challan khulte hain.
+4. "Fee list" mein class chun kar "Show" dabayein; phir "Download CSV" aur "Print" try karein.
+5. Phone check: browser ki width 360px kar ke yehi screens dekhein.
