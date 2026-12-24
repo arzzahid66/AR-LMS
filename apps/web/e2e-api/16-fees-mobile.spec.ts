@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { manyMatches } from "./many-matches";
 
 // M4 fees PWA/mobile pass at 4 widths. al-noor is read-only. Money is written only in city-grammar, on a reusable
 // class with long names and a Rs 1,234,567.50 fee; the payment taken here is reversed so the next run starts equal.
@@ -338,7 +339,8 @@ test("small phone: refused, lost and slow saves say so without scrolling", async
   await check(page, url, "../m4-demo-fixes/paid-today");
 
   // A search with more than 20 matches.
-  await check(page, "/admin/fees/collect?q=a");
+  const q = await manyMatches((method, path, data) => call(request, admin, method, path, data));
+  await check(page, `/admin/fees/collect?q=${q}`);
   await expect(page.locator("main").getByRole("status")).toContainText("More than 20 matches");
   await reverseAll(request);
 });

@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from app.core.academic import MAX_SESSION_MONTHS, session_too_long
 from app.core.flags import enabled_flags
 from app.core.rbac import Access, branch_in_scope, guard, not_found
 from app.core.schemas import TENANT_ERRORS, UNAUTHORIZED, ApiError
@@ -214,6 +215,14 @@ class AcademicSessionUpdate(BaseModel):
     ends_on: date | None = None
 
 
+def _check_dates(starts_on: date, ends_on: date) -> None:
+    if ends_on <= starts_on:
+        raise HTTPException(status_code=422, detail="ends_on must be after starts_on")
+    if session_too_long(starts_on, ends_on):
+        detail = f"a session cannot be longer than {MAX_SESSION_MONTHS} months"
+        raise HTTPException(status_code=422, detail=detail)
+
+
 async def _unset_current(db: CurrentTenantDB) -> None:
     await db.session.execute(
         text("UPDATE academic_sessions SET is_current = false WHERE is_current")
@@ -258,8 +267,7 @@ async def create_session(
     db: CurrentTenantDB,
     _: Annotated[Access, guard("sessions.manage")],
 ) -> AcademicSession:
-    if body.ends_on <= body.starts_on:
-        raise HTTPException(status_code=422, detail="ends_on must be after starts_on")
+    _check_dates(body.starts_on, body.ends_on)
     if body.is_current:
         await _unset_current(db)
     row = (
@@ -288,8 +296,7 @@ async def update_session(
 ) -> AcademicSession:
     current = await _session(db, session_id)
     merged = {**current.model_dump(), **body.model_dump(exclude_none=True)}
-    if merged["ends_on"] <= merged["starts_on"]:
-        raise HTTPException(status_code=422, detail="ends_on must be after starts_on")
+    _check_dates(merged["starts_on"], merged["ends_on"])
     clash = (
         await db.session.execute(
             text("SELECT 1 FROM academic_sessions WHERE name = :n AND id <> :id"),

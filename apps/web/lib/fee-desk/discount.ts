@@ -40,13 +40,20 @@ export function amountOff(type: DiscountType, value: number | null, charge: numb
 /**
  * Applies at once, or waits for approval (at or below the school's limit = at once; a waiver is 100%).
  * `charge` is the class fee: null = none set, undefined = we could not read it.
+ * `ownAuto` false with a limit set = the caller set that limit, so their own request always waits ("own").
  */
 export function discountOutcome(
   type: DiscountType,
   value: number | null,
   charge: number | null | undefined,
   limitPct: number,
-): "now" | "approval" | "unknown" {
+  ownAuto = true,
+): "now" | "approval" | "own" | "unknown" {
+  const outcome = withinLimit(type, value, charge, limitPct);
+  return !ownAuto && limitPct > 0 && outcome !== "approval" ? "own" : outcome;
+}
+
+function withinLimit(type: DiscountType, value: number | null, charge: number | null | undefined, limitPct: number): "now" | "approval" | "unknown" {
   if (type === "waiver") return limitPct >= 100 ? "now" : "approval";
   if (value === null) return "unknown";
   if (type === "percent") return value <= limitPct ? "now" : "approval";

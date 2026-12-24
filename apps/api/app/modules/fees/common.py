@@ -36,7 +36,7 @@ Paisa = Annotated[int, Field(strict=True, ge=0, le=MAX_AMOUNT)]
 Reason = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500), NoNul
 ]
-Period = Annotated[str, StringConstraints(pattern=r"^[1-9]\d{3}-(0[1-9]|1[0-2])$")]
+Period = Annotated[str, StringConstraints(pattern=r"^[1-9][0-9]{3}-(0[1-9]|1[0-2])$")]
 ChallanStatus = Literal["unpaid", "partial", "paid", "void"]
 
 ERRORS: dict[int | str, dict[str, object]] = {

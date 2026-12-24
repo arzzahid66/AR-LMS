@@ -71,6 +71,11 @@ export function PermissionMatrix({ roleId, catalog, granted, readOnly }: { roleI
             ))}
           </fieldset>
         ) : null}
+        {unshown.length > 0 ? (
+          <p className="break-words text-sm text-muted-foreground">
+            {t("sch.perm.unshown")} {unshown.join(", ")}
+          </p>
+        ) : null}
         {readOnly ? null : unshown.map((key) => <input key={key} type="hidden" name="perm" value={key} />)}
         {readOnly ? null : (
           <>
