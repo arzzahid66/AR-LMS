@@ -169,7 +169,7 @@ All tables below also have `tenant_id` (PK prefix) + audit columns.
 ### 6.4 Attendance
 | Table | Columns | Notes |
 |---|---|---|
-| `student_attendance` | enrollment_id, date, status (P/A/L/LV/HD), source (manual/qr/face/biometric), marked_by, marked_at | `unique(tenant_id, enrollment_id, date)` |
+| `student_attendance` | enrollment_id, section_id, date, status (P/A/L/LV/HD), source (manual/qr/face/biometric), marked_by, marked_at | `unique(tenant_id, enrollment_id, date)`; `section_id` is the section the mark was made in and is never rewritten (RULES R7.5) |
 | `staff_attendance` | staff_id, date, status, check_in, check_out, late_minutes, source | |
 | `leave_requests` | requester (student/staff), from_date, to_date, reason, status, decided_by | |
 | `holidays` / `calendar_events` | date range, type (holiday/exam/meeting/event/sports/other), title | dashboard calendar |
@@ -219,6 +219,7 @@ Phase 2/3 tables (exams, results, diary, timetable, salaries, expenses, LMS, que
 ```sql
 -- most queries are "this tenant, this date, this section"
 CREATE INDEX ON student_attendance (tenant_id, date, enrollment_id);
+CREATE INDEX ON student_attendance (tenant_id, section_id, date);
 CREATE INDEX ON fee_challans      (tenant_id, period, status);
 CREATE INDEX ON fee_challans      (tenant_id, family_id);
 CREATE INDEX ON enrollments       (tenant_id, session_id, section_id);

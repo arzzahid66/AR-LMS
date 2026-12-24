@@ -141,8 +141,8 @@ export interface paths {
         };
         /**
          * Get Attendance Report
-         * @description Per student: status by day and totals. Lists current students of the section, plus
-         *     anyone enrolled in it who has a record that month.
+         * @description Per student: status by day and totals, counting only marks made in this section. Lists
+         *     its current students, plus anyone else with such a mark that month (moved out, left).
          */
         get: operations["getAttendanceReport"];
         put?: never;
@@ -623,7 +623,8 @@ export interface paths {
         };
         /**
          * Search Fee Students
-         * @description By name, admission number or challan number (first 20 matches).
+         * @description By name, admission number or challan number (first 20 matches; `more_matches` says
+         *     there are others).
          */
         get: operations["searchFeeStudents"];
         put?: never;
@@ -1805,14 +1806,16 @@ export interface components {
             /** Name */
             name?: string | null;
         };
-        /** FeeStudent */
-        FeeStudent: {
+        /** FeeStudentMatch */
+        FeeStudentMatch: {
             /** Admission No */
             admission_no: string;
             /** Balance Minor */
             balance_minor: number;
             /** Class Name */
             class_name: string | null;
+            /** More Matches */
+            more_matches: boolean;
             /** Name */
             name: string;
             /** Section Name */
@@ -2006,6 +2009,8 @@ export interface components {
             received_at: string;
             /** Received By Name */
             received_by_name: string;
+            /** Received Today */
+            received_today: boolean;
             /** Reference */
             reference: string | null;
             /** Reversed By Payment Id */
@@ -2163,6 +2168,8 @@ export interface components {
             received_at: string;
             /** Received By Name */
             received_by_name: string;
+            /** Received Today */
+            received_today: boolean;
             /** Reference */
             reference: string | null;
             /** Reversed By Payment Id */
@@ -3226,7 +3233,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No current academic session */
+            /** @description No current academic session, or (save) a student was already marked that day in their previous section */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3295,7 +3302,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No current academic session */
+            /** @description No current academic session, or (save) a student was already marked that day in their previous section */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3366,7 +3373,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No current academic session */
+            /** @description No current academic session, or (save) a student was already marked that day in their previous section */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3435,7 +3442,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description No current academic session */
+            /** @description No current academic session, or (save) a student was already marked that day in their previous section */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5167,7 +5174,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FeeStudent"][];
+                    "application/json": components["schemas"]["FeeStudentMatch"][];
                 };
             };
             /** @description Missing, invalid or other-school access token */

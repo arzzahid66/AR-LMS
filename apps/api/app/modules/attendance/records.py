@@ -5,6 +5,11 @@ anyone holding `academics.manage` in the section's branch ("office"), who may us
 there. Any other section answers 404. Teachers save only today; office callers may also correct
 past days of the current session. "Today" is the school's timezone. A student without a row is
 unmarked, never absent.
+
+A mark keeps the section it was made in (RULES R7.5). On a given date a student belongs to the
+section of their mark, or, while unmarked, to the section they are enrolled in now. So after a
+move the old section keeps (and may correct) its marks, and the new section does not list a
+student the old one already marked that day.
 """
 
 from dataclasses import dataclass
@@ -29,7 +34,11 @@ router = APIRouter(
     responses={
         403: {"model": ApiError, "description": "Permission denied, module off, or past day"},
         404: {"model": ApiError, "description": "Section not found (or not one you may use)"},
-        409: {"model": ApiError, "description": "No current academic session"},
+        409: {
+            "model": ApiError,
+            "description": "No current academic session, or (save) a student was already"
+            " marked that day in their previous section",
+        },
     },
 )
 
@@ -204,20 +213,40 @@ async def _section(db: CurrentTenantDB, access: Access, key: str, section_id: UU
 async def _students(
     db: CurrentTenantDB, term: _Term, section_id: UUID, day: date
 ) -> list[SheetStudent]:
-    """Enrolled, active students of the section with their status on `day`."""
+    """Enrolled, active students who belong to the section on `day`, with their status."""
     rows = await db.session.execute(
         text(
             "SELECT e.id AS enrollment_id, st.id AS student_id, e.roll_no,"
             " trim(st.first_name || ' ' || coalesce(st.last_name, '')) AS name, a.status"
             " FROM enrollments e JOIN students st ON st.id = e.student_id"
             " LEFT JOIN student_attendance a ON a.enrollment_id = e.id AND a.date = :d"
-            " WHERE e.session_id = :s AND e.section_id = :sec AND e.status = 'enrolled'"
-            " AND st.status = 'active'"
+            " WHERE e.session_id = :s AND coalesce(a.section_id, e.section_id) = :sec"
+            " AND e.status = 'enrolled' AND st.status = 'active'"
             " ORDER BY e.roll_no NULLS LAST, name, e.id"
         ),
         {"s": term.session_id, "sec": section_id, "d": day},
     )
     return [SheetStudent(**r._asdict()) for r in rows]
+
+
+async def _check_not_marked_elsewhere(
+    db: CurrentTenantDB, term: _Term, section_id: UUID, day: date, ids: list[UUID]
+) -> None:
+    """409 if a student now in this section already has a mark for `day` from another one."""
+    moved = await db.session.execute(
+        text(
+            "SELECT 1 FROM student_attendance a JOIN enrollments e ON e.id = a.enrollment_id"
+            " WHERE a.date = :d AND a.enrollment_id = ANY(:ids) AND a.section_id <> :sec"
+            " AND e.section_id = :sec AND e.session_id = :s LIMIT 1"
+        ),
+        {"s": term.session_id, "sec": section_id, "d": day, "ids": ids},
+    )
+    if moved.first():
+        raise HTTPException(
+            status_code=409,
+            detail="a student was already marked for this day in their previous section;"
+            " reload the sheet",
+        )
 
 
 async def _sheet(
@@ -250,11 +279,13 @@ async def list_attendance_sections(
     sections = await _sections(db, access, VIEW, branch_id=branch_id)
     rows = await db.session.execute(
         text(
-            "SELECT e.section_id, a.status, count(*) AS n FROM enrollments e"
+            "SELECT coalesce(a.section_id, e.section_id) AS section_id, a.status, count(*) AS n"
+            " FROM enrollments e"
             " JOIN students st ON st.id = e.student_id AND st.status = 'active'"
             " LEFT JOIN student_attendance a ON a.enrollment_id = e.id AND a.date = :d"
-            " WHERE e.session_id = :s AND e.status = 'enrolled' AND e.section_id = ANY(:ids)"
-            " GROUP BY e.section_id, a.status"
+            " WHERE e.session_id = :s AND e.status = 'enrolled'"
+            " AND coalesce(a.section_id, e.section_id) = ANY(:ids)"
+            " GROUP BY 1, 2"
         ),
         {"s": term.session_id, "d": day, "ids": [s.section_id for s in sections]},
     )
@@ -319,6 +350,7 @@ async def save_attendance_sheet(
     ids = [r.enrollment_id for r in body.records]
     if len(set(ids)) != len(ids):
         raise HTTPException(status_code=422, detail="a student appears twice")
+    await _check_not_marked_elsewhere(db, term, section_id, body.date, ids)
     enrolled = {s.enrollment_id for s in await _students(db, term, section_id, body.date)}
     if set(ids) - enrolled:
         raise HTTPException(status_code=422, detail="a student is not in this section")
@@ -326,22 +358,36 @@ async def save_attendance_sheet(
         raise HTTPException(status_code=422, detail="every student needs a status")
     await db.session.execute(
         text(
-            "INSERT INTO student_attendance (enrollment_id, date, status, marked_by, marked_at)"
-            " SELECT r.enrollment_id, :d, r.status, :uid, now()"
+            "INSERT INTO student_attendance"
+            " (enrollment_id, section_id, date, status, marked_by, marked_at)"
+            " SELECT r.enrollment_id, :sec, :d, r.status, :uid, now()"
             " FROM unnest(CAST(:ids AS uuid[]), CAST(:statuses AS text[]))"
             "   AS r(enrollment_id, status)"
             " ON CONFLICT (tenant_id, enrollment_id, date) DO UPDATE SET"
             "   status = excluded.status, source = excluded.source,"
             "   marked_by = excluded.marked_by, marked_at = excluded.marked_at"
-            " WHERE student_attendance.status <> excluded.status"
+            " WHERE student_attendance.section_id = excluded.section_id"
+            "   AND student_attendance.status <> excluded.status"
         ),
         {
             "d": body.date,
+            "sec": section_id,
             "uid": access.user_id,
             "ids": ids,
             "statuses": [r.status for r in body.records],
         },
     )
+    # The student may have moved and been marked by another section during this save; the
+    # insert skipped them, so refuse the sheet instead of reporting it as saved.
+    skipped = await db.session.execute(
+        text(
+            "SELECT 1 FROM student_attendance"
+            " WHERE date = :d AND enrollment_id = ANY(:ids) AND section_id <> :sec LIMIT 1"
+        ),
+        {"d": body.date, "ids": ids, "sec": section_id},
+    )
+    if skipped.first():
+        raise HTTPException(status_code=409, detail="a student is not in this section")
     return await _sheet(db, access, term, section, body.date)
 
 
@@ -352,8 +398,8 @@ async def get_attendance_report(
     access: Annotated[Access, guard(VIEW)],
     month: Annotated[str | None, Query(pattern=r"^[1-9]\d{3}-(0[1-9]|1[0-2])$")] = None,
 ) -> Report:
-    """Per student: status by day and totals. Lists current students of the section, plus
-    anyone enrolled in it who has a record that month."""
+    """Per student: status by day and totals, counting only marks made in this section. Lists
+    its current students, plus anyone else with such a mark that month (moved out, left)."""
     section = await _section(db, access, VIEW, section_id)
     term = await _term(db)
     month = month or f"{term.today:%Y-%m}"
@@ -367,9 +413,9 @@ async def get_attendance_report(
             " trim(st.first_name || ' ' || coalesce(st.last_name, '')) AS name, a.date, a.status"
             " FROM enrollments e JOIN students st ON st.id = e.student_id"
             " LEFT JOIN student_attendance a ON a.enrollment_id = e.id"
-            "   AND a.date BETWEEN :first AND :last"
-            " WHERE e.session_id = :s AND e.section_id = :sec"
-            " AND (a.id IS NOT NULL OR (e.status = 'enrolled' AND st.status = 'active'))"
+            "   AND a.date BETWEEN :first AND :last AND a.section_id = :sec"
+            " WHERE e.session_id = :s AND (a.id IS NOT NULL OR (e.section_id = :sec"
+            "   AND e.status = 'enrolled' AND st.status = 'active'))"
             " ORDER BY e.roll_no NULLS LAST, name, e.id, a.date"
         ),
         {"s": term.session_id, "sec": section_id, "first": first, "last": last},

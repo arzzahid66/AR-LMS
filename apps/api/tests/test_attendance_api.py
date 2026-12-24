@@ -423,3 +423,123 @@ async def test_mixed_roles_and_other_school_enrollment(
     body["records"][2]["enrollment_id"] = other_school.mine.enrollments[0]  # type: ignore[index]
     r = await client.put(f"{A}/sections/{s.mine.section}", headers=s.teacher, json=body)
     assert r.status_code == 422
+
+
+async def _move(owner: AsyncEngine, school: School, enrollment: str, to: Room) -> None:
+    async with owner.begin() as conn:
+        await set_context(conn, school.id, TEST_USER_ID)
+        await conn.execute(
+            text("UPDATE enrollments SET section_id = :s WHERE id = :e"),
+            {"s": to.section, "e": enrollment},
+        )
+
+
+async def test_marks_stay_with_their_section_after_a_move(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    s = await _setup(owner_engine, two_schools[0])
+    office = _h(s.school)
+    old, new = f"{A}/sections/{s.mine.section}", f"{A}/sections/{s.other.section}"
+    yesterday = s.today - timedelta(days=1)
+    moved, resident = s.mine.enrollments[2], s.other.enrollments[0]
+    for day, statuses in ((yesterday, ("P", "P", "L")), (s.today, ("P", "P", "A"))):
+        r = await client.put(old, headers=office, json=_body(day, s.mine, *statuses))
+        assert r.status_code == 200, r.text
+    await _move(owner_engine, s.school, moved, s.other)
+
+    async def on(url: str, day: date) -> dict[str, str | None]:
+        r = await client.get(url, headers=office, params={"date": day.isoformat()})
+        return {x["enrollment_id"]: x["status"] for x in r.json()["students"]}
+
+    assert await on(old, s.today) == dict(zip(s.mine.enrollments, ("P", "P", "A"), strict=True))
+    assert await on(new, s.today) == {resident: None}  # already marked today by the old section
+    assert (await on(old, yesterday))[moved] == "L"
+    assert moved not in await on(new, yesterday)
+    later = s.today - timedelta(days=2)  # nobody marked: they show where they are now
+    assert moved in await on(new, later) and moved not in await on(old, later)
+
+    # a sheet loaded before the move, or a hand-made request, cannot take the mark over
+    def both(status: str) -> dict[str, object]:
+        records = [{"enrollment_id": e, "status": status} for e in (resident, moved)]
+        return {"date": s.today.isoformat(), "records": records}
+
+    refused = await client.put(new, headers=office, json=both("P"))
+    assert refused.status_code == 409, refused.text
+    assert (await on(new, s.today))[resident] is None  # nothing was saved
+    ok = await client.put(new, headers=office, json=_body(s.today, s.other, "P"))
+    assert ok.status_code == 200, ok.text
+
+    day = (await client.get(f"{A}/sections", headers=office)).json()["sections"]
+    counts = {x["section_id"]: (x["student_count"], x["counts"]) for x in day}
+    assert counts[s.mine.section][0] == 3 and counts[s.mine.section][1]["A"] == 1
+    assert counts[s.other.section][0] == 1 and counts[s.other.section][1]["A"] == 0
+
+    # the old section still corrects its own mark
+    r = await client.put(old, headers=s.teacher, json=_body(s.today, s.mine, "P", "P", "LV"))
+    assert r.status_code == 200, r.text
+
+    async def report(url: str) -> dict[str, dict[str, str]]:
+        days: dict[str, dict[str, str]] = {}
+        for month in sorted({f"{yesterday:%Y-%m}", f"{s.today:%Y-%m}"}):
+            r = await client.get(f"{url}/report", headers=office, params={"month": month})
+            for x in r.json()["students"]:
+                days.setdefault(x["enrollment_id"], {}).update(x["days"])
+        return days
+
+    assert (await report(old))[moved] == {yesterday.isoformat(): "L", s.today.isoformat(): "LV"}
+    assert (await report(new))[moved] == {}
+
+    # from the next day on they are the new section's; here: a day only it has marked
+    r = await client.put(
+        new,
+        headers=office,
+        json={
+            "date": later.isoformat(),
+            "records": [{"enrollment_id": e, "status": "P"} for e in (resident, moved)],
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert (await report(new))[moved] == {later.isoformat(): "P"}
+    assert later.isoformat() not in (await report(old))[moved]
+
+
+@pytest.mark.parametrize("winner", ["old", "new"])
+async def test_transfer_during_a_save_is_refused_not_reported_as_saved(
+    client: httpx.AsyncClient,
+    owner_engine: AsyncEngine,
+    two_schools: tuple[School, School],
+    winner: str,
+) -> None:
+    s = await _setup(owner_engine, two_schools[0])
+    moved, office = s.mine.enrollments[2], _h(s.school)
+    if winner == "old":  # moved already; the old section's mark lands during the new one's save
+        await _move(owner_engine, s.school, moved, s.other)
+        holder, saver, ids = s.mine, s.other, [*s.other.enrollments, moved]
+    else:  # moved and marked by the new section during the old one's save
+        holder, saver, ids = s.other, s.mine, list(s.mine.enrollments)
+    url = f"{A}/sections/{saver.section}"
+    body = {
+        "date": s.today.isoformat(),
+        "records": [{"enrollment_id": e, "status": "A"} for e in ids],
+    }
+    async with owner_engine.begin() as conn:
+        await set_context(conn, s.school.id, TEST_USER_ID)
+        await conn.execute(
+            text("UPDATE enrollments SET section_id = :s WHERE id = :e"),
+            {"s": s.other.section, "e": moved},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO student_attendance"
+                " (enrollment_id, section_id, date, status, marked_by, marked_at)"
+                " VALUES (:e, :s, :d, 'P', :u, now())"
+            ),
+            {"e": moved, "s": holder.section, "d": s.today, "u": s.school.user_id},
+        )
+        save = asyncio.create_task(client.put(url, headers=office, json=body))
+        await asyncio.sleep(1)
+        assert not save.done()  # waiting for this transaction
+    refused = await save
+    assert refused.status_code == 409, refused.text
+    sheet = (await client.get(url, headers=office)).json()["students"]
+    assert {x["status"] for x in sheet} == {None}  # nothing was saved

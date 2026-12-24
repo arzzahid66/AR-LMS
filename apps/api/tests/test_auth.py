@@ -1,11 +1,13 @@
 """M1 auth: per-school login, tokens, lockout, password change/reset, auth by default (T1)."""
 
 import asyncio
+import time
 from collections.abc import Iterator
 from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
+import jwt
 import pytest
 from argon2 import PasswordHasher
 from fastapi.routing import iter_route_contexts
@@ -17,7 +19,7 @@ from app.core.config import get_settings
 from app.core.mailer import get_mailer
 from app.core.passwords import hash_password
 from app.core.tenancy import Auth
-from app.core.tokens import create_access_token
+from app.core.tokens import create_access_token, decode_access_token
 from app.main import app
 from tests.conftest import TEST_PASSWORD, TEST_USER_ID, TEST_USERNAME, School, set_context
 
@@ -594,3 +596,22 @@ async def test_every_protected_route_is_401_without_token(
         assert resp.status_code == 401, f"{method} {path}: {resp.status_code}"
         checked += 1
     assert checked >= len(MUST_CHANGE_OK_ROUTES) + 1
+
+
+@pytest.mark.parametrize(
+    ("issued", "expires", "ok"),
+    [(5, 900, True), (-900, -5, True), (60, 900, False), (-900, -15, False)],
+)
+def test_access_token_clock_leeway(issued: int, expires: int, ok: bool) -> None:
+    """Offsets in seconds from now: 10 s of drift is tolerated, more is not."""
+    now = int(time.time())
+    claims = {
+        "sub": str(uuid4()),
+        "tid": str(uuid4()),
+        "jti": str(uuid4()),
+        "iat": now + issued,
+        "exp": now + expires,
+        "ver": 0,
+    }
+    token = jwt.encode(claims, get_settings().jwt_secret.get_secret_value(), algorithm="HS256")
+    assert (decode_access_token(token) is not None) is ok

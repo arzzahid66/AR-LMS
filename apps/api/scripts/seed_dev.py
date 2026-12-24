@@ -186,12 +186,6 @@ async def seed_academics(conn: Any, branch_id: str) -> None:
     login. Skipped when the school already has students (idempotent)."""
     if (await conn.execute(text("SELECT count(*) FROM students"))).scalar_one():
         return
-    await conn.execute(
-        text(
-            "INSERT INTO academic_sessions (name, starts_on, ends_on, is_current)"
-            " VALUES ('2026-27', '2026-04-01', '2027-03-31', true) ON CONFLICT DO NOTHING"
-        )
-    )
     session_id = (
         await conn.execute(text("SELECT id FROM academic_sessions WHERE is_current"))
     ).scalar_one()
@@ -359,8 +353,8 @@ async def seed_attendance(conn: Any) -> None:
     await conn.execute(
         text(
             "INSERT INTO student_attendance"
-            " (enrollment_id, date, status, marked_by, marked_at)"
-            " SELECT e.id, d.day,"
+            " (enrollment_id, section_id, date, status, marked_by, marked_at)"
+            " SELECT e.id, e.section_id, d.day,"
             # deterministic mix per student and day: ~86% present
             "   CASE WHEN h.n < 6 THEN 'A' WHEN h.n < 10 THEN 'L' WHEN h.n < 12 THEN 'LV'"
             "     WHEN h.n < 14 THEN 'HD' ELSE 'P' END,"
@@ -543,6 +537,13 @@ async def main() -> None:
                         "fg": fg,
                         "powered": powered,
                     },
+                )
+                await conn.execute(  # like onboarding: every school starts with a session
+                    text(
+                        "INSERT INTO academic_sessions (name, starts_on, ends_on, is_current)"
+                        " SELECT '2026-27', DATE '2026-04-01', DATE '2027-03-31', true"
+                        " WHERE NOT EXISTS (SELECT 1 FROM academic_sessions)"
+                    )
                 )
                 for key, enabled, limits in school["modules"]:
                     await conn.execute(

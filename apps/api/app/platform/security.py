@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_sessionmaker
 from app.core.tenancy import client_ip, set_platform_context
+from app.core.tokens import LEEWAY_SECONDS
 from app.platform.config import get_platform_settings
 
 ALGORITHM = "HS256"
@@ -114,6 +115,7 @@ def _decode(token: str, audience: str, required: list[str]) -> dict[str, Any] | 
             algorithms=[ALGORITHM],
             audience=audience,
             options={"require": ["sub", "aud", "jti", "iat", "exp", *required]},
+            leeway=LEEWAY_SECONDS,
         )
         UUID(str(claims["sub"]))
         return claims

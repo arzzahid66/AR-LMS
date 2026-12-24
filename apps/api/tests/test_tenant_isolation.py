@@ -164,8 +164,8 @@ async def test_academics_tables_are_isolated(
             )
             await q(
                 "INSERT INTO student_attendance"
-                " (enrollment_id, date, status, marked_by, marked_at)"
-                " SELECT id, current_date, 'P', :u, now() FROM enrollments",
+                " (enrollment_id, section_id, date, status, marked_by, marked_at)"
+                " SELECT id, section_id, current_date, 'P', :u, now() FROM enrollments",
                 u=school.user_id,
             )
     a, b = two_schools

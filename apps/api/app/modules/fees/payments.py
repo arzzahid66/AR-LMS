@@ -35,6 +35,7 @@ from app.modules.fees.common import (
 router = APIRouter(tags=["fees"], responses=ERRORS)
 
 Method = Literal["cash", "bank"]
+SEARCH_LIMIT = 20
 
 
 class PaymentCreate(BaseModel):
@@ -73,6 +74,7 @@ class Payment(BaseModel):
     reverses_receipt_no: str | None
     reversed_by_payment_id: UUID | None
     reversed_by_receipt_no: str | None
+    received_today: bool  # in the school's timezone
     allocations: list[Allocation]
 
 
@@ -94,6 +96,10 @@ class FeeStudent(BaseModel):
     class_name: str | None
     section_name: str | None
     balance_minor: int
+
+
+class FeeStudentMatch(FeeStudent):
+    more_matches: bool  # true on every row when the search had more than these
 
 
 class StudentFees(FeeStudent):
@@ -282,8 +288,11 @@ async def _payments(
             "SELECT p.id, p.receipt_no, p.student_id, p.method, p.amount_minor, p.reference,"
             " p.received_at, coalesce(s.name, u.username) AS received_by_name, p.reason,"
             " p.reverses_payment_id, o.receipt_no AS reverses_receipt_no,"
-            " r.id AS reversed_by_payment_id, r.receipt_no AS reversed_by_receipt_no"
+            " r.id AS reversed_by_payment_id, r.receipt_no AS reversed_by_receipt_no,"
+            " (p.received_at AT TIME ZONE t.timezone)::date"
+            "   = (now() AT TIME ZONE t.timezone)::date AS received_today"
             " FROM payments p"
+            " JOIN tenants t ON t.id = p.tenant_id"
             " JOIN users u ON u.id = p.received_by"
             " LEFT JOIN staff s ON s.user_id = p.received_by"
             " LEFT JOIN payments o ON o.id = p.reverses_payment_id"
@@ -430,10 +439,12 @@ async def search_fee_students(
     db: CurrentTenantDB,
     access: Annotated[Access, guard(VIEW)],
     q: Annotated[str, Query(min_length=1, max_length=100), NoNul],
-) -> list[FeeStudent]:
-    """By name, admission number or challan number (first 20 matches)."""
-    rows = await _students(db, scope_ids(access, VIEW), q=f"%{q.strip()}%", limit=20)
-    return [FeeStudent.model_validate(r, from_attributes=True) for r in rows]
+) -> list[FeeStudentMatch]:
+    """By name, admission number or challan number (first 20 matches; `more_matches` says
+    there are others)."""
+    rows = await _students(db, scope_ids(access, VIEW), q=f"%{q.strip()}%", limit=SEARCH_LIMIT + 1)
+    more = len(rows) > SEARCH_LIMIT
+    return [FeeStudentMatch(**r._asdict(), more_matches=more) for r in rows[:SEARCH_LIMIT]]
 
 
 @router.get("/students/{student_id}", operation_id="getStudentFees")
@@ -489,7 +500,10 @@ async def list_defaulters(
             class_name=s.class_name,
             section_name=s.section_name,
             guardian_name=s.guardian_name,
-            guardian_phone=guardian_phone(access, s.branch_id, s.guardian_phone),
+            # they make the reminder calls (RULES R4.7); others follow the student-record rule
+            guardian_phone=s.guardian_phone
+            if branch_in_scope(access, MANAGE, s.branch_id)
+            else guardian_phone(access, s.branch_id, s.guardian_phone),
             months=len(late[s.student_id]),
             periods=sorted(c.period for c in late[s.student_id]),
             oldest_due_date=min(c.due_date for c in late[s.student_id]),

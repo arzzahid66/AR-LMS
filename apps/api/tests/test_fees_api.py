@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.core.rbac import grant_role
 from tests.conftest import TEST_USER_ID, School, set_context
 from tests.test_attendance_api import Room, _h, _one, _room, _user
 
@@ -278,6 +279,7 @@ async def test_collect_partial_multi_challan_and_retry(
         (f.month(1), "paid", 0),
     ]
     assert got["earlier_unpaid_minor"] == 0
+    assert [p["received_today"] for p in got["payments"]] == [True, True]
     receipt = await client.get(f"{F}/payments/{first['id']}", headers=f.h)
     assert receipt.json()["allocations"][0]["challan_balance_minor"] == 0
 
@@ -462,6 +464,21 @@ async def test_defaulters(
             {"s": f.students[2]},
         )
         accountant = _h(f.school, await _user(conn, "accountant"))
+        viewers = []
+        for key, grants in (("viewer", ["fees.view", "students.view"]), ("bare", ["fees.view"])):
+            role = await _one(
+                conn, "INSERT INTO roles (key, name) VALUES (:k, :k) RETURNING id", k=key
+            )
+            for grant in grants:
+                await conn.execute(
+                    text("INSERT INTO role_permissions (role_id, permission_key) VALUES (:r, :p)"),
+                    {"r": role, "p": grant},
+                )
+            viewers.append(_h(f.school, await _user(conn, key)))
+        # fees.manage in the other branch only: no full number here
+        elsewhere_id = await _user(conn, "viewer")
+        await grant_role(conn, elsewhere_id, "accountant", f.school.branch_ids[1])
+        viewers.append(_h(f.school, elsewhere_id))
 
     got = (await client.get(f"{F}/defaulters", headers=f.h)).json()
     assert [(d["student_id"], d["months"], d["overdue_minor"]) for d in got["items"]] == [
@@ -470,9 +487,17 @@ async def test_defaulters(
     ]
     assert got["total_overdue_minor"] == 3 * TUITION - 1 and got["count"] == 2
     assert got["items"][0]["guardian_phone"] == "0300-1234567"
-    masked = (await client.get(f"{F}/defaulters", headers=accountant)).json()
-    assert masked["items"][0]["guardian_phone"].endswith("567")
-    assert "1234" not in masked["items"][0]["guardian_phone"]
+    caller = (await client.get(f"{F}/defaulters", headers=accountant)).json()
+    assert caller["items"][0]["guardian_phone"] == "0300-1234567"  # fees.manage
+    record = await client.get(f"{F}/students/{f.students[2]}", headers=accountant)
+    assert "1234" not in record.json()["guardian_phone"]  # only the defaulters list
+    viewer, bare, elsewhere = [
+        (await client.get(f"{F}/defaulters", headers=h)).json()["items"][0]["guardian_phone"]
+        for h in viewers
+    ]
+    for masked in (viewer, elsewhere):
+        assert masked.endswith("567") and "1234" not in masked
+    assert bare is None
     none = await client.get(f"{F}/defaulters", headers=f.h, params={"class_id": f.far_class})
     assert none.json()["count"] == 0
     overdue = await client.get(f"{F}/challans", headers=f.h, params={"overdue": True})
@@ -583,3 +608,31 @@ async def test_permissions_branch_scope_other_school_and_module(
         ),
     ):
         assert r.status_code == 403, r.request.url
+
+
+async def test_search_says_when_there_are_more_than_20(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    f = await setup_fees(client, owner_engine, two_schools[0])
+
+    async def add(numbers: range) -> None:
+        async with owner_engine.begin() as conn:
+            await set_context(conn, f.school.id, TEST_USER_ID)
+            for n in numbers:
+                await conn.execute(
+                    text(
+                        "INSERT INTO students (branch_id, admission_no, family_id, first_name)"
+                        " SELECT :b, :no, id, 'Zed' FROM families LIMIT 1"
+                    ),
+                    {"b": f.school.branch_ids[0], "no": f"Z-{n:02d}"},
+                )
+
+    async def search() -> list[dict[str, Any]]:
+        r = await client.get(f"{F}/students", headers=f.h, params={"q": "Zed"})
+        assert r.status_code == 200, r.text
+        return list(r.json())
+
+    await add(range(20))
+    assert [x["more_matches"] for x in await search()] == [False] * 20
+    await add(range(20, 21))
+    assert [x["more_matches"] for x in await search()] == [True] * 20

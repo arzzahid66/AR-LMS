@@ -1468,7 +1468,7 @@
         "title": "FeeHeadUpdate",
         "type": "object"
       },
-      "FeeStudent": {
+      "FeeStudentMatch": {
         "properties": {
           "admission_no": {
             "title": "Admission No",
@@ -1488,6 +1488,10 @@
               }
             ],
             "title": "Class Name"
+          },
+          "more_matches": {
+            "title": "More Matches",
+            "type": "boolean"
           },
           "name": {
             "title": "Name",
@@ -1521,9 +1525,10 @@
           "status",
           "class_name",
           "section_name",
-          "balance_minor"
+          "balance_minor",
+          "more_matches"
         ],
-        "title": "FeeStudent",
+        "title": "FeeStudentMatch",
         "type": "object"
       },
       "ForgotPasswordRequest": {
@@ -2068,6 +2073,10 @@
             "title": "Received By Name",
             "type": "string"
           },
+          "received_today": {
+            "title": "Received Today",
+            "type": "boolean"
+          },
           "reference": {
             "anyOf": [
               {
@@ -2145,6 +2154,7 @@
           "reverses_receipt_no",
           "reversed_by_payment_id",
           "reversed_by_receipt_no",
+          "received_today",
           "allocations"
         ],
         "title": "Payment",
@@ -2487,6 +2497,10 @@
             "title": "Received By Name",
             "type": "string"
           },
+          "received_today": {
+            "title": "Received Today",
+            "type": "boolean"
+          },
           "reference": {
             "anyOf": [
               {
@@ -2579,6 +2593,7 @@
           "reverses_receipt_no",
           "reversed_by_payment_id",
           "reversed_by_receipt_no",
+          "received_today",
           "allocations",
           "admission_no",
           "student_name",
@@ -5313,7 +5328,7 @@
                 }
               }
             },
-            "description": "No current academic session"
+            "description": "No current academic session, or (save) a student was already marked that day in their previous section"
           },
           "422": {
             "content": {
@@ -5414,7 +5429,7 @@
                 }
               }
             },
-            "description": "No current academic session"
+            "description": "No current academic session, or (save) a student was already marked that day in their previous section"
           },
           "422": {
             "content": {
@@ -5507,7 +5522,7 @@
                 }
               }
             },
-            "description": "No current academic session"
+            "description": "No current academic session, or (save) a student was already marked that day in their previous section"
           },
           "422": {
             "content": {
@@ -5529,7 +5544,7 @@
     },
     "/api/v1/attendance/sections/{section_id}/report": {
       "get": {
-        "description": "Per student: status by day and totals. Lists current students of the section, plus\nanyone enrolled in it who has a record that month.",
+        "description": "Per student: status by day and totals, counting only marks made in this section. Lists\nits current students, plus anyone else with such a mark that month (moved out, left).",
         "operationId": "getAttendanceReport",
         "parameters": [
           {
@@ -5609,7 +5624,7 @@
                 }
               }
             },
-            "description": "No current academic session"
+            "description": "No current academic session, or (save) a student was already marked that day in their previous section"
           },
           "422": {
             "content": {
@@ -7859,7 +7874,7 @@
     },
     "/api/v1/fees/students": {
       "get": {
-        "description": "By name, admission number or challan number (first 20 matches).",
+        "description": "By name, admission number or challan number (first 20 matches; `more_matches` says\nthere are others).",
         "operationId": "searchFeeStudents",
         "parameters": [
           {
@@ -7880,7 +7895,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/FeeStudent"
+                    "$ref": "#/components/schemas/FeeStudentMatch"
                   },
                   "title": "Response Searchfeestudents",
                   "type": "array"

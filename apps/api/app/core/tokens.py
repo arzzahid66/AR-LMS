@@ -15,6 +15,7 @@ import jwt
 from app.core.config import get_settings
 
 ALGORITHM = "HS256"
+LEEWAY_SECONDS = 10  # server clocks drift: a token just issued must not be "not yet valid"
 REQUIRED_CLAIMS = ["sub", "tid", "jti", "iat", "exp", "ver"]
 
 
@@ -50,6 +51,7 @@ def decode_access_token(token: str) -> AccessClaims | None:
             get_settings().jwt_secret.get_secret_value(),
             algorithms=[ALGORITHM],
             options={"require": REQUIRED_CLAIMS},
+            leeway=LEEWAY_SECONDS,
         )
         return AccessClaims(
             user_id=UUID(str(claims["sub"])),
