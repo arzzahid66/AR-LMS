@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Fee challan{% endblock %}
+{% block style %}
+  @page { size: A4 landscape; margin: 8mm; }
+  .sheet { break-after: page; }
+  .sheet:last-child { break-after: auto; }
+  .copies > tbody > tr > td { width: 33.33%; padding: 0 4mm; border-left: 0.6pt dashed #777; }
+  .copies > tbody > tr > td:first-child { border-left: 0; }
+  .copy-name { text-align: center; font-weight: bold; text-transform: uppercase; letter-spacing: 1pt; padding-bottom: 3pt; }
+  .info { margin: 5pt 0; }
+  .info th { width: 30%; text-align: left; font-weight: normal; color: #444; }
+  .lines th { text-align: left; border-bottom: 0.8pt solid #111; }
+  .lines th.amount { text-align: right; }
+  .sign { margin-top: 26pt; border-top: 0.6pt solid #111; width: 60%; font-size: 7.5pt; }
+  .dense { font-size: 7.5pt; line-height: 1.2; }
+{% endblock %}
+{% block body %}
+{% for slip in slips %}
+{% set c = slip.challan %}
+<div class="sheet{% if c['items']|length > 8 %} dense{% endif %}">
+<table class="copies"><tbody><tr>
+{% for copy in ("Bank copy", "School copy", "Parent copy") %}
+<td>
+  <p class="copy-name">{{ copy }}</p>
+  {{ header(slip.branch) }}
+  {% if c.status == "void" %}
+    <p class="banner">VOID - DO NOT PAY</p>
+    {% if c.void_reason %}<p class="muted">Reason: <span>{{ c.void_reason }}</span></p>{% endif %}
+  {% elif c.total_minor == 0 %}
+    <p class="banner">{% if slip.payable_minor %}NOTHING TO PAY FOR THIS MONTH{% else %}NOTHING TO PAY{% endif %}</p>
+  {% elif c.status == "paid" %}
+    <p class="banner">{% if slip.payable_minor %}THIS MONTH IS PAID{% else %}PAID{% endif %}</p>
+  {% endif %}
+  <table class="info">
+    <tr><th>Challan no.</th><td><span class="name">{{ c.challan_no }}</span></td></tr>
+    <tr><th>Student</th><td><span class="name">{{ c.student_name }}</span></td></tr>
+    <tr><th>Admission no.</th><td><span>{{ c.admission_no }}</span></td></tr>
+    <tr><th>Class</th><td><span>{{ c.class_name }}</span> - <span>{{ c.section_name }}</span></td></tr>
+    <tr><th>Month</th><td>{{ c.period|month }}</td></tr>
+    <tr><th>Issue date</th><td>{{ c.issue_date|day }}</td></tr>
+    <tr><th>Due date</th><td><span class="name">{{ c.due_date|day }}</span></td></tr>
+  </table>
+  <table class="lines">
+    <tr><th>Fee</th><th class="amount">Amount</th></tr>
+    {% for i in c['items'] %}
+    <tr><td><span>{% if i.adjustment_id %}Discount: {% endif %}{{ i.description }}</span></td><td class="amount">{{ i.amount_minor|rupees }}</td></tr>
+    {% endfor %}
+    <tr class="total"><td>This month's total</td><td class="amount">{{ c.total_minor|rupees }}</td></tr>
+    <tr><td>Paid so far</td><td class="amount">{{ c.paid_minor|rupees }}</td></tr>
+    {% if c.status != "void" %}
+    <tr><td>Balance of this month</td><td class="amount">{{ c.balance_minor|rupees }}</td></tr>
+    {% endif %}
+    <tr><td>Previous balance (earlier months)</td><td class="amount">{{ c.previous_balance_minor|rupees }}</td></tr>
+    {% if slip.payable_minor is not none %}
+    <tr class="payable"><td>Total payable now</td><td class="amount">{{ slip.payable_minor|rupees }}</td></tr>
+    {% endif %}
+  </table>
+  <p class="muted">Balances as of {{ today|day }}.</p>
+  <p class="sign">{% if copy == "Parent copy" %}Received by{% else %}Signature and stamp{% endif %}</p>
+</td>
+{% endfor %}
+</tr></tbody></table>
+</div>
+{% endfor %}
+{% endblock %}

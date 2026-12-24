@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     # Local development only: the X-Tenant header (a slug) overrides the Host header.
     # Refused unless APP_ENV=local.
     dev_mode: bool = False
+    # Where school logos are served from for PDFs (the web app's origin, e.g. http://web:3000).
+    # Unset = PDFs carry the school's name and colours without a logo.
+    logo_base_url: str | None = None
 
     def check_safe_to_start(self) -> None:
         """Refuse to boot with unsafe settings. (Not a pydantic validator: its error would

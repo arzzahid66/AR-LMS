@@ -8,10 +8,12 @@ dependencies = [
     "argon2-cffi>=25.1.0",
     "asyncpg>=0.32.0",
     "fastapi>=0.168.4",
+    "jinja2>=3.1.6",
     "pydantic-settings>=2.16.4",
     "pyjwt>=2.15.1",
     "sqlalchemy[asyncio]>=2.1.10",
     "uvicorn[standard]>=0.58.0",
+    "weasyprint>=70.0",
 ]
 
 [tool.uv]
@@ -32,6 +34,10 @@ python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
 files = ["app", "migrations", "scripts", "tests"]
+
+[[tool.mypy.overrides]]
+module = ["weasyprint.*"]  # ships no type hints
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

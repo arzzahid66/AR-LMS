@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{% block title %}{% endblock %}</title>
+<style>
+  @font-face { font-family: FssLatin; src: url(asset:NotoSans-Regular); }
+  @font-face { font-family: FssLatin; font-weight: bold; src: url(asset:NotoSans-Bold); }
+  @font-face { font-family: FssUrdu; src: url(asset:NotoNaskhArabic-Regular); }
+  @font-face { font-family: FssUrdu; font-weight: bold; src: url(asset:NotoNaskhArabic-Bold); }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: FssLatin, FssUrdu; font-size: 8.5pt; line-height: 1.35; color: #111; }
+  p { margin: 0; }
+  table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  td, th { padding: 1.2pt 0; vertical-align: top; overflow-wrap: anywhere; }
+  .head { background: {{ school.color }}; color: {{ school.text_color }}; padding: 5pt 6pt; border-radius: 3pt; }
+  .head img { float: left; width: 26pt; height: 26pt; margin-right: 5pt; object-fit: contain; background: #fff; border-radius: 2pt; }
+  .school { font-size: 11pt; font-weight: bold; line-height: 1.25; overflow-wrap: anywhere; }
+  .branch { font-size: 7.5pt; overflow-wrap: anywhere; }
+  .clear { clear: both; }
+  .name { font-weight: bold; }
+  .amount { width: 34%; text-align: right; white-space: nowrap; }
+  .total td { font-weight: bold; border-top: 0.8pt solid #111; }
+  .payable td { font-weight: bold; font-size: 10.5pt; border-top: 1.2pt solid #111; border-bottom: 1.2pt solid #111; padding: 3pt 0; }
+  .banner { margin-top: 4pt; padding: 3pt 5pt; border: 1.5pt solid #111; font-weight: bold; text-align: center; overflow-wrap: anywhere; }
+  .muted { color: #444; font-size: 7.5pt; }
+{% block style %}{% endblock %}
+</style>
+</head>
+<body>
+{% macro header(branch) %}
+<div class="head">
+  {% if logo %}<img src="{{ logo }}" alt="">{% endif %}
+  <p class="school">{{ school.name }}</p>
+  <p class="branch">{{ branch.name }}{% if branch.address %}, {{ branch.address }}{% endif %}</p>
+  <div class="clear"></div>
+</div>
+{% endmacro %}
+{% block body %}{% endblock %}
+</body>
+</html>
