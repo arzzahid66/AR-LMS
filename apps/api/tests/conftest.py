@@ -144,6 +144,12 @@ async def _drop_school(owner: AsyncEngine, school: School) -> None:
     async with owner.begin() as conn:
         await set_context(conn, school.id, TEST_USER_ID)
         for table in (
+            "payment_allocations",
+            "payments",
+            "fee_challan_items",
+            "fee_challans",
+            "fee_structures",
+            "fee_heads",
             "student_attendance",
             "enrollments",
             "student_guardians",

@@ -10,14 +10,18 @@ RLS (forced, also for the owner) and the audit triggers apply as usual.
 import asyncio
 import json
 import os
-from datetime import date
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
+from uuid import uuid4
 
 from argon2 import PasswordHasher
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.rbac import grant_role, seed_system_roles
+from app.modules.fees.challans import GenerateRequest, generate
+from app.modules.fees.common import challans, school_today
+from app.modules.fees.payments import PaymentCreate, collect
 from scripts.platform_admin import upsert_super_admin
 
 # Dev super admin for the platform service (port 8001). The TOTP secret is fixed so a dev can
@@ -379,6 +383,101 @@ async def seed_attendance(conn: Any) -> None:
     )
 
 
+# (name, kind, frequency, paisa per class: Grade 5, Grade 6)
+FEE_HEADS = [
+    ("Tuition Fee", "primary", "monthly", 350_000, 400_000),
+    ("Exam Fee", "primary", "annual", 100_000, 120_000),
+    ("Admission Fee", "additional", "one_time", 500_000, 500_000),
+]
+
+
+async def seed_fees(conn: Any) -> None:
+    """Fee heads, class fees and the challans of the last two months (not the current one),
+    paid in full, in part or not at all. Uses the module's own generate and collect, so the
+    ledger rules apply. Skipped when the school already has fee heads (idempotent)."""
+    if (await conn.execute(text("SELECT count(*) FROM fee_heads"))).scalar_one():
+        return
+    session = (
+        await conn.execute(text("SELECT id, starts_on FROM academic_sessions WHERE is_current"))
+    ).first()
+    classes = (
+        await conn.execute(
+            text("SELECT id FROM classes WHERE name IN ('Grade 5', 'Grade 6') ORDER BY name")
+        )
+    ).scalars()
+    class_ids = list(classes)
+    if session is None or not class_ids:
+        return
+    heads: dict[str, Any] = {}
+    for name, kind, frequency, *amounts in FEE_HEADS:
+        heads[name] = (
+            await conn.execute(
+                text(
+                    "INSERT INTO fee_heads (name, kind, frequency) VALUES (:n, :k, :f) RETURNING id"
+                ),
+                {"n": name, "k": kind, "f": frequency},
+            )
+        ).scalar_one()
+        for class_id, amount in zip(class_ids, amounts, strict=False):
+            await conn.execute(
+                text(
+                    "INSERT INTO fee_structures (session_id, class_id, fee_head_id, amount_minor)"
+                    " VALUES (:s, :c, :h, :a)"
+                ),
+                {"s": session.id, "c": class_id, "h": heads[name], "a": amount},
+            )
+    accountant = (
+        await conn.execute(text("SELECT id FROM users WHERE lower(username) = 'accountant'"))
+    ).scalar_one()
+    today = await school_today(conn)
+    last = today.replace(day=1) - timedelta(days=1)
+    months = [(last.replace(day=1) - timedelta(days=1)).replace(day=1), last.replace(day=1)]
+    months = [m for m in months if m >= session.starts_on.replace(day=1)]
+    for n, month in enumerate(months):
+        for class_id in class_ids:
+            body = GenerateRequest(
+                class_id=class_id,
+                period=f"{month:%Y-%m}",
+                due_date=month.replace(day=10),
+                extra_head_ids=[heads["Exam Fee"]] if n == 0 else [],
+            )
+            await generate(conn, body, issue_date=month)
+
+    students = (
+        await conn.execute(
+            text(
+                "SELECT id FROM students WHERE id IN (SELECT student_id FROM fee_challans)"
+                " ORDER BY admission_no"
+            )
+        )
+    ).scalars()
+    zone = timezone(timedelta(hours=5))  # Pakistan; fixed, so no tz database is needed
+    for i, student_id in enumerate(list(students)):
+        owed = sorted(
+            (await challans(conn, today, None, student=student_id)).items, key=lambda c: c.period
+        )
+        due = [c.total_minor for c in owed]
+        # per 10 students: 5 paid up, 1 the older month only, 1 older plus half the newer,
+        # 2 half of the older month, 1 nothing
+        share = i % 10
+        if share < 5:
+            amounts = due
+        elif share < 7:
+            amounts = due[:1] + ([due[1] // 2] if share == 6 and len(due) > 1 else [])
+        else:
+            amounts = [due[0] // 2] if share < 9 else []
+        for challan, amount in zip(owed, amounts, strict=False):
+            day: date = challan.issue_date.replace(day=3 + i % 7)
+            body_pay = PaymentCreate(
+                student_id=student_id,
+                amount_minor=amount,
+                method="bank" if i % 4 == 0 else "cash",
+                reference=f"DEMO-{i + 1:03d}" if i % 4 == 0 else None,
+                idempotency_key=uuid4(),
+            )
+            await collect(conn, body_pay, accountant, datetime.combine(day, time(11), zone))
+
+
 async def main() -> None:
     if os.environ.get("APP_ENV") != "local":
         raise SystemExit("refusing to seed: dev seed (known passwords) needs APP_ENV=local")
@@ -506,6 +605,7 @@ async def main() -> None:
                 if school["slug"] == "al-noor":
                     await seed_academics(conn, school["branches"][0][0])
                     await seed_attendance(conn)
+                    await seed_fees(conn)
             print(f"seeded {school['slug']} ({school['slug']}.localhost)")
     finally:
         await engine.dispose()

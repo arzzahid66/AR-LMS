@@ -1,8 +1,9 @@
 """Permission catalog and the default system roles (RULES R2.2, R2.3).
 
-The catalog lives in code, not in a table: `<area>.view` / `<area>.manage`. A role is a set of
-catalog keys; unknown keys are rejected everywhere. Core areas are always on; module areas
-only matter while the module is enabled for the school (the module router guard enforces that).
+The catalog lives in code, not in a table: `<area>.view` / `<area>.manage`, plus
+EXTRA_PERMISSIONS. A role is a set of catalog keys; unknown keys are rejected
+everywhere. Core areas are always on; module areas only matter while the module is enabled for the
+school (the module router guard enforces that).
 """
 
 CORE_AREAS = ("users", "roles", "branches", "sessions", "settings")
@@ -12,9 +13,17 @@ MODULE_AREAS = ("students", "attendance", "fees", "announcements")
 # (`students.*` is both an area and the module key; academics and staff ride on it.)
 AREA_MODULE = {"academics": "students", "staff": "students"}
 ACTIONS = ("view", "manage")
+# Beyond view/manage: fees.reverse undoes money (reverse a payment, void a challan), so it is
+# separate from fees.manage, which takes it. Not in the accountant's defaults.
+EXTRA_PERMISSIONS = ("fees.reverse",)
 
-PERMISSIONS: tuple[str, ...] = tuple(
-    f"{area}.{action}" for area in (*CORE_AREAS, *MODULE_AREAS, *AREA_MODULE) for action in ACTIONS
+PERMISSIONS: tuple[str, ...] = (
+    *(
+        f"{area}.{action}"
+        for area in (*CORE_AREAS, *MODULE_AREAS, *AREA_MODULE)
+        for action in ACTIONS
+    ),
+    *EXTRA_PERMISSIONS,
 )
 PERMISSION_SET = frozenset(PERMISSIONS)
 

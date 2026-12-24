@@ -1,5 +1,10 @@
-"""fees module (real endpoints arrive in M4). Until then one placeholder endpoint shows
-that the module is mounted and guarded: 200 when on for the school, 403 when off."""
+"""fees module: fee heads and class fees, monthly challans, counter collection, reversal,
+student fee history and defaulters. Gated by module `fees`; permissions fees.view /
+fees.manage / fees.reverse. A student belongs to the caller's scope by their branch.
+
+The ledger rules are enforced by the database too (migration 0010). It reads the core academic
+tables with SQL and imports nothing from the students module.
+"""
 
 from typing import Annotated
 
@@ -7,6 +12,7 @@ from fastapi import APIRouter
 
 from app.core.modules import Module
 from app.core.rbac import Access, guard
+from app.modules.fees import challans, payments, setup
 
 router = APIRouter(tags=["fees"])
 
@@ -15,5 +21,9 @@ router = APIRouter(tags=["fees"])
 async def module_info(_: Annotated[Access, guard("fees.view")]) -> dict[str, str]:
     return {"module": "fees"}
 
+
+router.include_router(setup.router)
+router.include_router(challans.router)
+router.include_router(payments.router)
 
 module = Module(key="fees", router=router)
