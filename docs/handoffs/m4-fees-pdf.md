@@ -4,7 +4,7 @@
 - **Branch:** feature/m4-fees-pdf (worktree), merged by the lead into feature/m4-fees
 - **Feature flag:** module `fees`
 - **Goal (one line):** the office prints or sends a proper challan as a PDF: one student, a whole class at once, or one family slip with all brothers and sisters.
-- **Status:** backend ☑ · security ☑ (9ee7b82; new renderer to be re-checked) · frontend ☐ · pwa-mobile ☐ · qa ☐ · owner ☐
+- **Status:** backend ☑ · security ☑ (renderer + web re-checked) · frontend ☐ · pwa-mobile ☐ · qa ☐ · owner ☐
 
 ## Scope (lead, 2026-12-24)
 RULES R4, R5.4 (school branding on PDFs), R6 (WeasyPrint), R10.5 (current docs first). (A) = lead assumption, the owner can overrule it.
@@ -81,3 +81,16 @@ Run: `docker build apps/api`; `tests/test_fees_pdf.py`. TS client not regenerate
 - `LOGO_BASE_URL` (web origin, e.g. `http://web:3000`): added to compose for `api`, empty default = no logo; owner adds it to `.env`.
 - Image 521 MB (was 476; 459 before PDFs): `--compile-bytecode`, without which each new worker took 5 s to start. `openapi.json` regenerated (stale after the merge).
 - Figures equal the challan screen (discounted, part-paid, earlier void + paid): tested. Tests in the image, full suite: 204 passed, 0 skipped. ruff, format, mypy clean.
+
+## Security (re-check renderer + web)
+
+**Verdict: PASS** for API commit 7847168 and web commit 2186ce1 (no critical, high or medium). S1-S5 fixed; S6 unchanged.
+- **Workers held:** environment is only PATH and HOME, no inherited files; input is a JSON header plus byte counts, no pickle. Time limit kills in 3.0 s (set to 3), no zombie; works again after a kill or crash; both workers end after the API process is killed (a running one finished its job first, 21 s).
+- **Limits held (real sockets):** school A sends 20 requests: 4 accepted, 16 get 503 (0.1 s); school B still gets its challan (5.8 s) and class print (15.8 s, it waits behind A's). Counters back to 0 after success, 404, 422, time-outs, a template error, cancelled jobs and a disconnect. Teacher gets 403 even when the lane is full. No `fss_app` session open while rendering.
+- **Logos held:** SVG, GIF, EPS, 5 MP and text/ICC bombs refused; truncated or corrupt images still give a PDF; worker peak 105 MB. The 2 s total deadline covers connect and read, and closes the socket (read; suite test passes).
+- **Escaping, isolation, amounts:** same attacks as before pass on the new templates; the private `add_group` paints only pages already laid out, so it adds no input path.
+- **Web held:** three fixed targets, UUID and month checked, no free URL; file name and content type set by us, `no-store`, bare status on errors, no API text shown; the API decides access. Reviewed by reading; browser spec 22 not run by me.
+- **R1 low, fss-frontend** (`app/(admin)/admin/fees/pdf/[kind]/route.ts:16`): only `cross-site` is refused, so a page on another school's subdomain (`same-site`, Lax cookies are sent) could start renders in a user's name; it cannot read the file. Fix: when the header is present, allow only `same-origin` and `none`.
+- **R2 low, fss-backend** (`pdf_render.py:269`): a closed browser does not stop the render; the school's class place stays taken until it ends (6 s here, at most 90 s once running). Acceptable; optional: watch for the disconnect and kill the worker.
+- **R3 low, fss-backend** (`pyproject.toml`): `weasyprint>=70.0` with a private method: pin `<71`. The worker runs as the same user as the API, so a native exploit could still read the API's environment; a separate user or container is a later hardening.
+- **Run:** image of 7847168: `test_fees_pdf.py` 14 passed (class of 60: 9.5 s), 3 attack tests passed; web `pdf.test.ts` 7 passed. Event loop delay p99 14 ms; one 1.7 s peak, cause not found (test setup included).
