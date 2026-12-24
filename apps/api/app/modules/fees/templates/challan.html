@@ -1,27 +1,24 @@
 {% extends "base.html" %}
 {% block title %}Fee challan{% endblock %}
 {% block style %}
-  @page { size: A4 landscape; margin: 8mm; }
+  /* One copy per page. The renderer prints each page three times side by side on A4 landscape
+     and adds the copy name and signature line from the three "overlay" pages at the end. */
+  @page { size: 99mm 210mm; margin: 13mm 5mm 22mm; }
+  @page overlay { margin: 8mm 5mm; }
   .sheet { break-after: page; }
-  .sheet:last-child { break-after: auto; }
-  .copies > tbody > tr > td { width: 33.33%; padding: 0 4mm; border-left: 0.6pt dashed #777; }
-  .copies > tbody > tr > td:first-child { border-left: 0; }
-  .copy-name { text-align: center; font-weight: bold; text-transform: uppercase; letter-spacing: 1pt; padding-bottom: 3pt; }
+  .overlay { page: overlay; break-before: page; position: relative; height: 194mm; }
+  .copy-name { text-align: center; font-weight: bold; text-transform: uppercase; letter-spacing: 1pt; }
   .info { margin: 5pt 0; }
   .info th { width: 30%; text-align: left; font-weight: normal; color: #444; }
   .lines th { text-align: left; border-bottom: 0.8pt solid #111; }
   .lines th.amount { text-align: right; }
-  .sign { margin-top: 26pt; border-top: 0.6pt solid #111; width: 60%; font-size: 7.5pt; }
+  .sign { position: absolute; bottom: 0; left: 0; width: 60%; border-top: 0.6pt solid #111; font-size: 7.5pt; }
   .dense { font-size: 7.5pt; line-height: 1.2; }
 {% endblock %}
 {% block body %}
 {% for slip in slips %}
 {% set c = slip.challan %}
 <div class="sheet{% if c['items']|length > 8 %} dense{% endif %}">
-<table class="copies"><tbody><tr>
-{% for copy in ("Bank copy", "School copy", "Parent copy") %}
-<td>
-  <p class="copy-name">{{ copy }}</p>
   {{ header(slip.branch) }}
   {% if c.status == "void" %}
     <p class="banner">VOID - DO NOT PAY</p>
@@ -56,10 +53,12 @@
     {% endif %}
   </table>
   <p class="muted">Balances as of {{ today|day }}.</p>
-  <p class="sign">{% if copy == "Parent copy" %}Received by{% else %}Signature and stamp{% endif %}</p>
-</td>
+</div>
 {% endfor %}
-</tr></tbody></table>
+{% for copy in ("Bank copy", "School copy", "Parent copy") %}
+<div class="overlay">
+  <p class="copy-name">{{ copy }}</p>
+  <p class="sign">{% if copy == "Parent copy" %}Received by{% else %}Signature and stamp{% endif %}</p>
 </div>
 {% endfor %}
 {% endblock %}

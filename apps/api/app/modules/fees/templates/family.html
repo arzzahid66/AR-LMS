@@ -18,7 +18,7 @@
 <p class="muted">Unpaid challans as of {{ today|day }}. This is a summary, not a challan: fees are received student by student.</p>
 {% for child in children %}
 <div class="child">
-  <p class="child-name"><span class="name">{{ child.name }}</span> &middot; <span>{{ child.admission_no }}</span>{% if child.class_label %} &middot; <span>{{ child.class_label }}</span>{% endif %}</p>
+  <p class="child-name"><span class="name">{{ child.name }}</span> &middot; <span>{{ child.admission_no }}</span>{% if child.class_label %} &middot; <span>{{ child.class_label }}</span>{% endif %}{% if child.left %} &middot; <span class="name">left</span>{% endif %}</p>
   {% if child.open %}
   <table class="lines">
     <tr><th>Month</th><th>Challan no.</th><th>Due date</th><th class="amount">Challan</th><th class="amount">Paid</th><th class="amount">Balance</th></tr>
