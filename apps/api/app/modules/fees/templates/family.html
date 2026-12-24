@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Family fee slip{% endblock %}
+{% block style %}
+  @page { size: A4 portrait; margin: 12mm; }
+  body { font-size: 9pt; }
+  h1 { font-size: 13pt; margin: 8pt 0 2pt; }
+  .child { margin-top: 8pt; }
+  .child-name { font-size: 10pt; border-bottom: 0.8pt solid #111; padding-bottom: 1pt; break-after: avoid; overflow-wrap: anywhere; }
+  .lines th { text-align: left; font-weight: normal; color: #444; }
+  .lines th.amount { text-align: right; }
+  .lines .amount { width: 17%; }
+  .grand { margin-top: 10pt; }
+  .grand .amount { width: 34%; }
+{% endblock %}
+{% block body %}
+{{ header(branch) }}
+<h1>Family fee slip</h1>
+<p class="muted">Unpaid challans as of {{ today|day }}. This is a summary, not a challan: fees are received student by student.</p>
+{% for child in children %}
+<div class="child">
+  <p class="child-name"><span class="name">{{ child.name }}</span> &middot; <span>{{ child.admission_no }}</span>{% if child.class_label %} &middot; <span>{{ child.class_label }}</span>{% endif %}</p>
+  {% if child.open %}
+  <table class="lines">
+    <tr><th>Month</th><th>Challan no.</th><th>Due date</th><th class="amount">Challan</th><th class="amount">Paid</th><th class="amount">Balance</th></tr>
+    {% for c in child.open %}
+    <tr><td>{{ c.period|month }}</td><td>{{ c.challan_no }}</td><td>{{ c.due_date|day }}</td><td class="amount">{{ c.total_minor|rupees }}</td><td class="amount">{{ c.paid_minor|rupees }}</td><td class="amount">{{ c.balance_minor|rupees }}</td></tr>
+    {% endfor %}
+    <tr class="total"><td colspan="5">Subtotal</td><td class="amount">{{ child.subtotal_minor|rupees }}</td></tr>
+  </table>
+  {% else %}
+  <p>Nothing due.</p>
+  {% endif %}
+</div>
+{% endfor %}
+<table class="grand">
+  <tr class="payable"><td>Family total</td><td class="amount">{{ total_minor|rupees }}</td></tr>
+</table>
+{% endblock %}

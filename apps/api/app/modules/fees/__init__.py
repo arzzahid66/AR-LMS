@@ -13,7 +13,7 @@ from fastapi import APIRouter
 
 from app.core.modules import Module
 from app.core.rbac import Access, guard
-from app.modules.fees import challans, discounts, payments, reports, setup
+from app.modules.fees import challans, discounts, payments, pdf, reports, setup
 
 router = APIRouter(tags=["fees"])
 
@@ -24,6 +24,7 @@ async def module_info(_: Annotated[Access, guard("fees.view")]) -> dict[str, str
 
 
 router.include_router(setup.router)
+router.include_router(pdf.router)  # before challans: its /challans/pdf is not an id
 router.include_router(challans.router)
 router.include_router(payments.router)
 router.include_router(discounts.router)

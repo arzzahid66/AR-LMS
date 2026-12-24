@@ -394,7 +394,9 @@ async def list_challans(
     return ChallanPage(page=page, page_size=page_size, **vars(found))
 
 
-async def _detail(db: CurrentTenantDB, access: Access, key: str, challan_id: UUID) -> ChallanDetail:
+async def challan_detail(
+    db: CurrentTenantDB, access: Access, key: str, challan_id: UUID
+) -> ChallanDetail:
     today = await school_today(db.session)
     scope = scope_ids(access, key)
     found = await challans(db.session, today, scope, id=challan_id)
@@ -455,7 +457,7 @@ async def _detail(db: CurrentTenantDB, access: Access, key: str, challan_id: UUI
 async def get_challan(
     challan_id: UUID, db: CurrentTenantDB, access: Annotated[Access, guard(VIEW)]
 ) -> ChallanDetail:
-    return await _detail(db, access, VIEW, challan_id)
+    return await challan_detail(db, access, VIEW, challan_id)
 
 
 @router.post("/{challan_id}/void", operation_id="voidChallan")
@@ -466,11 +468,11 @@ async def void_challan(
     access: Annotated[Access, guard(REVERSE)],
 ) -> ChallanDetail:
     """Only an unpaid challan; a paid one needs its payments reversed first."""
-    await _detail(db, access, REVERSE, challan_id)  # 404 outside the caller's branches
+    await challan_detail(db, access, REVERSE, challan_id)  # 404 outside the caller's branches
     await db.session.execute(
         text("SELECT 1 FROM fee_challans WHERE id = :id FOR UPDATE"), {"id": challan_id}
     )
-    now = await _detail(db, access, REVERSE, challan_id)  # re-read under the lock
+    now = await challan_detail(db, access, REVERSE, challan_id)  # re-read under the lock
     if now.status == "void":
         raise conflict("challan is already void")
     if now.paid_minor:
@@ -479,4 +481,4 @@ async def void_challan(
         text("UPDATE fee_challans SET void_reason = :r WHERE id = :id"),
         {"r": body.reason, "id": challan_id},
     )
-    return await _detail(db, access, REVERSE, challan_id)
+    return await challan_detail(db, access, REVERSE, challan_id)

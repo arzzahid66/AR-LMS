@@ -36,6 +36,8 @@ jobs:
       JWT_SECRET: ci-only-jwt-secret-not-used-anywhere-else
       PLATFORM_DATABASE_URL: postgresql+asyncpg://fss_platform:ci-platform@localhost:5432/fss
       PLATFORM_JWT_SECRET: ci-only-platform-jwt-secret-different-from-school
+      # PDF tests must run here; they only skip on machines without Pango (Windows).
+      FSS_REQUIRE_PDF: "1"
     steps:
       - uses: actions/checkout@v5
         with:
@@ -43,6 +45,10 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           version: "0.12.19"
+      - name: Install PDF libraries (WeasyPrint; same as apps/api/Dockerfile)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz0b libharfbuzz-subset0
       - name: Install deps
         working-directory: apps/api
         run: uv sync --frozen

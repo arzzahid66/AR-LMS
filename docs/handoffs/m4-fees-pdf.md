@@ -4,7 +4,7 @@
 - **Branch:** feature/m4-fees-pdf (worktree), merged by the lead into feature/m4-fees
 - **Feature flag:** module `fees`
 - **Goal (one line):** the office prints or sends a proper challan as a PDF: one student, a whole class at once, or one family slip with all brothers and sisters.
-- **Status:** backend ☐ · security ☐ · frontend ☐ · pwa-mobile ☐ · qa ☐ · owner ☐
+- **Status:** backend ☑ · security ☐ · frontend ☐ · pwa-mobile ☐ · qa ☐ · owner ☐
 
 ## Scope (lead, 2026-12-24)
 RULES R4, R5.4 (school branding on PDFs), R6 (WeasyPrint), R10.5 (current docs first). (A) = lead assumption, the owner can overrule it.
@@ -22,3 +22,28 @@ RULES R4, R5.4 (school branding on PDFs), R6 (WeasyPrint), R10.5 (current docs f
 **Frontend (later step):** "Download PDF" on the challan, "Print class challans" on the challan list and after generating, "Family slip" on the student fee page; loading and error states; works on a phone.
 
 **Out of scope:** sending by WhatsApp or email, stored PDFs, barcode or QR payment, bank integrations, custom templates per school, receipt PDF (the browser print stays).
+
+## Backend
+
+**Verdict: DONE, one target missed: a class of 60 takes about 13-30 s on the dev machine (18 s through the API), not "a few seconds".**
+
+Endpoints (`fees.view`, module `fees`, `application/pdf` attachment, `no-store`, ASCII file names; no new table or migration):
+- `GET /api/v1/fees/challans/{challan_id}/pdf`: A4 landscape, bank / school / parent copy
+- `GET /api/v1/fees/challans/pdf?class_id=&period=&section_id=`: non-void challans, roll order, one page each; 404 if none
+- `GET /api/v1/fees/students/{student_id}/family-slip/pdf`: A4 portrait, open challans of siblings in the caller's branches
+
+Code: `modules/fees/pdf.py`, `pdf_render.py`, `templates/`, `fonts/` (Noto Sans + Noto Naskh Arabic, OFL 1.1, licences beside them). `_detail` renamed `challan_detail`. Dockerfile: 4 Pango packages + `uv sync --no-cache`. CI: same packages + `FSS_REQUIRE_PDF=1`.
+Versions (PyPI, 2026-12-24): WeasyPrint 70.0, Jinja2 3.1.6; install, URL fetcher and security pages read at doc.courtbouillon.org.
+
+Limits: 100 challans per class file (422), 20 children per family (422), one render thread per process, 4 running or queued (503 + Retry-After), no libraries = 503. Logo: 512 KB, 2 s.
+Timings (Windows Docker, varies with load): 1 challan 0.3-1.5 s (first 3-5 s); 60 pages 13-32 s; 100 pages 31-52 s; peak RSS 435 MB at 100 pages.
+Image: 459 MB to 476 MB (compressed 108 to 115); `--no-cache` removed the uv cache that was in the old image.
+
+Decisions: transaction committed before logo fetch and render; "previous balance" and "total payable" are the live figures (no per-month snapshot lines); void shows no payable; Naskh, not Nastaliq.
+**Lead to decide:** logos need the new env `LOGO_BASE_URL` (web origin, e.g. `http://web:3000`); unset (compose and `.env.example` not changed) = no logo. A big class print delays other PDFs in that process, for every school.
+
+Tests: host 195 passed, 2 skipped (Pango); container with real rendering: 197 passed, 0 skipped. ruff + format clean; mypy: 4 errors, all in `tests/test_fees_reports.py` (not touched here). Samples: `screens/m4-fees-pdf/`.
+Run: `docker build apps/api`; `tests/test_fees_pdf.py`. TS client not regenerated (openapi.json is).
+
+**fss-security:** `pdf_render.py` (fetcher serves memory assets only; autoescape; control/bidi characters stripped; logo SSRF rules; SVG with DTD refused; PNG size cap, JPEG relies on Pillow's bomb check); no per-user rate limit, so one `fees.view` user can keep the render queue full; no audit row for downloads; template CSS takes only regex-checked hex colours.
+**fss-frontend:** three buttons; fetch with the bearer token and save the blob; show a spinner (up to a minute for a class), handle 404 (nothing to print), 422 (print by section), 503 (retry); disable while loading; `make gen-client` first.
