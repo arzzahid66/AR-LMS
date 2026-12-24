@@ -650,6 +650,26 @@ export interface paths {
         patch: operations["updateFeeHead"];
         trace?: never;
     };
+    "/api/v1/fees/integrity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Fee Check
+         * @description The latest nightly fee check of the school and what it found.
+         */
+        get: operations["getFeeCheck"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/fees/payments": {
         parameters: {
             query?: never;
@@ -2419,6 +2439,76 @@ export interface components {
              * @enum {string}
              */
             status: "unpaid" | "partial" | "paid" | "void";
+        };
+        /** FeeCheck */
+        FeeCheck: {
+            /** Findings */
+            findings: components["schemas"]["FeeCheckFinding"][];
+            last_completed: components["schemas"]["FeeCheckRun"] | null;
+            latest: components["schemas"]["FeeCheckRun"] | null;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Stale */
+            stale: boolean;
+            /** Total */
+            total: number;
+        };
+        /** FeeCheckFinding */
+        FeeCheckFinding: {
+            /** Challan Id */
+            challan_id: string | null;
+            /** Challan No */
+            challan_no: string | null;
+            /**
+             * Expected
+             * @description Paisa; for reversed_twice a count
+             */
+            expected: number;
+            /**
+             * Found
+             * @description Paisa; for reversed_twice a count
+             */
+            found: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "challan_total" | "over_paid" | "negative_paid" | "void_paid" | "discount_line" | "previous_balance" | "payment_allocations" | "allocation_student" | "allocation_sign" | "reversal_mirror" | "reversal_allocations" | "reversed_twice";
+            /** Payment Id */
+            payment_id: string | null;
+            /** Receipt No */
+            receipt_no: string | null;
+        };
+        /** FeeCheckRun */
+        FeeCheckRun: {
+            /** Challans Checked */
+            challans_checked: number;
+            /**
+             * Finished At
+             * Format: date-time
+             */
+            finished_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Mismatch Count */
+            mismatch_count: number;
+            /** Payments Checked */
+            payments_checked: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "mismatch" | "failed";
         };
         /** FeeHead */
         FeeHead: {
@@ -6274,6 +6364,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FeeHead"];
+                };
+            };
+            /** @description Missing, invalid or other-school access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied or module off */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found (also outside your branches) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict with the ledger or existing data */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getFeeCheck: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeeCheck"];
                 };
             };
             /** @description Missing, invalid or other-school access token */

@@ -4,7 +4,7 @@
 - **Branch:** feature/m4-fees
 - **Feature flag:** module `fees` (schools without it are skipped)
 - **Goal (one line):** every night the system re-adds every challan and payment, and tells the school and us if anything does not match.
-- **Status:** backend ☐ · security ☐ · frontend ☐ · pwa-mobile ☐ · qa ☐ · owner ☐
+- **Status:** backend ☑ · security ☐ · frontend ☐ · pwa-mobile ☐ · qa ☐ · owner ☐
 
 ## Scope (lead, 2026-12-24)
 1. **The check**, per school, in the school's own tenant context as `fss_app` (never owner, never `fss_platform`):
@@ -24,3 +24,44 @@
 **Screens (frontend step):** a banner on the fees home and dashboard only when something is wrong or the last good check is older than 48 hours, a small "Last checked" line, a findings page linking to each challan; a status column in the Super Admin schools list.
 
 **Out of scope:** email, SMS or push alerts, automatic repair, a "run now" button, other jobs.
+
+## Backend
+
+**Verdict: done, ready for security.** API suite (4 shards): 219 passed, 2 skipped (no Pango on Windows), 0 failed. ruff, format, mypy, client check, web `tsc` clean. Not run against the dev stack.
+
+**Lead first:** apply migration `0015` to dev (`make migrate`), then `make dev` (rebuilds with `arq`, adds `worker`). Until then the reloaded platform service fails on the schools list.
+
+**Changed** (`apps/api` unless noted)
+- `migrations/versions/0015_fee_integrity.py`: `fee_integrity_runs`, `fee_integrity_findings` (RLS forced, composite FKs; fss_app SELECT/INSERT only), `fee_check_school_ids()`.
+- `app/modules/fees/integrity.py` (check + school API), `app/worker.py`, `scripts/fee_check.py`, `app/platform/schools.py`, `app/core/{config,tenancy}.py`.
+- `infra/docker-compose.yml` (`worker`), `Makefile` (`make fee-check`), deps `arq 0.28.0`, `tzdata`, openapi + TS clients.
+- New variables, worker only, safe defaults: `REDIS_URL` (`redis://localhost:6379/0`; compose sets redis), `FEE_CHECK_HOUR` (2, Asia/Karachi).
+
+**Rules as built** (from the triggers, where they differ from Scope)
+- Also checked: an allocation to another student's challan, or with the wrong sign.
+- Previous balance: the amount at issue cannot be recomputed later; checks same student, earlier month, 0..source total.
+- Discount line: discount approved (or ended after approval), right student/head/month/amount. The school limit is not re-checked.
+- One REPEATABLE READ snapshot, no row locks; advisory lock per school. A second concurrent run records nothing (`busy`).
+
+**API**
+- `GET /api/v1/fees/integrity?page&page_size` (`getFeeCheck`): `fees` module + `fees.view` on an **all-branches** assignment (no new permission). Returns `latest`, `last_completed` (null = never), `stale` (>48 h or never), `findings[]` of `last_completed`, `total`. Finding: `kind`, `challan_id`/`challan_no` or `payment_id`/`receipt_no`, `expected`, `found` (paisa; a count for `reversed_twice`).
+- Platform `listSchools` / `getSchool`: `fee_check` (null = fees off): `status` never/ok/mismatch/failed, `last_checked_at`, `stale`, `mismatch_count`, `challans_checked`, `payments_checked`.
+
+**Run:** `make fee-check`, or `cd apps/api && uv run python -m scripts.fee_check --school al-noor.localhost` (exit 1 on mismatch/failed). Tests: `tests/test_fees_integrity.py`, plus one in `test_tenant_isolation.py`. No seed data; never plant mismatches in dev.
+
+**Size** (18,000 challans, 16,560 payments, test DB): clean 0.9-1.0 s; all 18,000 wrong about 4 s.
+
+**Frontend**
+- Banner when `stale` or `last_completed.status == "mismatch"`; `last_completed` null means "not checked yet", never OK. "Last checked" = `last_completed.finished_at`.
+- Call only for whole-school fee viewers (403 otherwise: show nothing). Findings page: translated label per `kind`, link to challan or receipt. Super Admin column from `fee_check`.
+
+**Security, please look at**
+- `fee_check_school_ids()`: SECURITY DEFINER, lets fss_app list every school id (RLS alone hides them); added to the leak-test allow-list.
+- fss_app can INSERT results, so a compromised API could record a false "ok" (it cannot edit or delete).
+- Findings have the `audit_stamp` trigger but no `audit_log` copy (3x slower on a mass mismatch).
+
+**Known gaps**
+- **Arq is in maintenance-only mode** (python-arq/arq#510: security fixes only) and pins `redis<6` (5.3.1). Kept: one cron job, only `app/worker.py` touches it. Owner/lead to confirm.
+- A missed night is not caught up (school goes stale after 48 h). Nothing alerts if the worker stays down, beyond that banner and column.
+- A mass mismatch holds key locks on those challans for the ~4 s write, which can delay a payment on them.
+- Results are kept forever (no pruning). ERD and DB-ARCHITECTURE not updated (lead). Linux image with the worker not built here; the worker was booted locally on a throwaway Redis.

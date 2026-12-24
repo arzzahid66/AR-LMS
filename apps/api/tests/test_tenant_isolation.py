@@ -6,6 +6,7 @@ If any of these fail, two schools can see or change each other's data. Do not sk
 from typing import Any
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -382,6 +383,49 @@ async def test_resolve_tenant_function(
     assert missing == []
 
 
+async def test_fee_check_tables_are_isolated_and_append_only(
+    client: httpx.AsyncClient,
+    owner_engine: AsyncEngine,
+    app_engine: AsyncEngine,
+    two_schools: tuple[School, School],
+) -> None:
+    from app.modules.fees import integrity
+    from tests.test_fees_integrity import PART_PAYMENT, ledger, one_value, tamper
+
+    a, b = two_schools
+    for school in two_schools:
+        f = await ledger(client, owner_engine, school)
+        await tamper(
+            owner_engine,
+            school,
+            f"UPDATE payments SET amount_minor = 1005 WHERE id = {PART_PAYMENT}",  # noqa: S608
+        )
+        assert (await integrity.check_school(app_engine, f.school.id)).status == "mismatch"
+    for table in ("fee_integrity_runs", "fee_integrity_findings"):
+        for tenant, expected in ((None, set()), (a.id, {a.id}), (b.id, {b.id})):
+            async with app_engine.begin() as conn:
+                await set_context(conn, tenant)
+                seen = await conn.execute(text(f"SELECT tenant_id FROM {table}"))  # noqa: S608
+                assert set(seen.scalars()) == expected
+        for sql in (f"UPDATE {table} SET tenant_id = tenant_id", f"DELETE FROM {table}"):  # noqa: S608
+            with pytest.raises(DBAPIError, match="permission denied"):
+                async with app_engine.begin() as conn:
+                    await set_context(conn, a.id, TEST_USER_ID)
+                    await conn.execute(text(sql))
+    # a finding cannot point at another school's challan
+    their = await one_value(owner_engine, b, "SELECT id FROM fee_challans LIMIT 1")
+    with pytest.raises(DBAPIError, match="foreign key"):
+        async with app_engine.begin() as conn:
+            await set_context(conn, a.id, TEST_USER_ID)
+            await conn.execute(
+                text(
+                    "INSERT INTO fee_integrity_findings (run_id, kind, challan_id, expected,"
+                    " found) SELECT id, 'x', :c, 0, 0 FROM fee_integrity_runs"
+                ),
+                {"c": their},
+            )
+
+
 # Explicit allow-lists for the catalog tests. Adding to them needs a security review.
 # Control tables without a tenant_id column (RLS on their own key instead).
 NO_TENANT_ID_ALLOWED = {"tenants"}
@@ -390,6 +434,12 @@ NO_TENANT_ID_ALLOWED = {"tenants"}
 OWNER_RESOLVE_TABLES = {"tenants", "tenant_domains"}
 # Unique keys that are global on purpose: one host routes to exactly one school.
 GLOBAL_UNIQUE_ALLOWED = {"tenant_domains_host_key"}
+DEFINER_ALLOWED = {
+    "resolve_tenant",
+    "audit_log_row",
+    "enabled_feature_flags",
+    "fee_check_school_ids",
+}
 
 
 async def test_every_tenant_table_has_forced_rls(app_engine: AsyncEngine) -> None:
@@ -515,13 +565,12 @@ async def test_functions_not_executable_by_public(app_engine: AsyncEngine) -> No
         assert not r.public_exec, f"{r.proname} is executable by PUBLIC"
         assert any(c.startswith("search_path=") for c in r.proconfig or []), r.proname
         if r.prosecdef:
-            assert r.proname in {"resolve_tenant", "audit_log_row", "enabled_feature_flags"}, (
-                f"unexpected SECURITY DEFINER {r.proname}"
-            )
+            assert r.proname in DEFINER_ALLOWED, f"unexpected SECURITY DEFINER {r.proname}"
             assert r.owner == "fss_owner", f"{r.proname} owned by {r.owner}"
     assert {n for n, r in by_name.items() if r.app_exec} == {
         "uuidv7",
         "resolve_tenant",
         "enabled_feature_flags",
         "fee_discount_within_limit",  # invoker rights: RLS keeps it in the school
+        "fee_check_school_ids",  # school ids only, for the nightly check (migration 0015)
     }

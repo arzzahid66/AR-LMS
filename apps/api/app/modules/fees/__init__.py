@@ -13,7 +13,7 @@ from fastapi import APIRouter
 
 from app.core.modules import Module
 from app.core.rbac import Access, guard
-from app.modules.fees import challans, discounts, payments, pdf, reports, setup
+from app.modules.fees import challans, discounts, integrity, payments, pdf, reports, setup
 
 router = APIRouter(tags=["fees"])
 
@@ -29,5 +29,6 @@ router.include_router(challans.router)
 router.include_router(payments.router)
 router.include_router(discounts.router)
 router.include_router(reports.router)
+router.include_router(integrity.router)
 
 module = Module(key="fees", router=router)

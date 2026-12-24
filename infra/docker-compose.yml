@@ -85,6 +85,30 @@ services:
       timeout: 3s
       retries: 20
 
+  # Background jobs (nightly fee integrity check, 02:00 Asia/Karachi). App role only.
+  worker:
+    build: ../apps/api
+    command: ["/opt/venv/bin/arq", "app.worker.WorkerSettings"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://fss_app:${FSS_APP_PASSWORD}@pgbouncer:6432/fss
+      REDIS_URL: redis://redis:6379/0
+      FEE_CHECK_HOUR: ${FEE_CHECK_HOUR:-2}
+    volumes:
+      - ../apps/api:/app
+    restart: unless-stopped
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/opt/venv/bin/arq", "--check", "app.worker.WorkerSettings"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+      start_interval: 3s
+
   # Super Admin service (RULES R9): its own process, role, JWT secret and port; never behind a
   # school's host. Connects straight to Postgres as fss_platform (PgBouncer only knows fss_app).
   platform:

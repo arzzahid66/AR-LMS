@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from app.core.config import FEE_CHECK_STALE_HOURS
 from app.core.passwords import hash_password_async, password_problem
 from app.core.rbac import grant_role, seed_system_roles
 from app.platform.common import (
@@ -33,6 +34,17 @@ SchoolStatus = Literal["trial", "active", "suspended"]
 USERNAME_RE = re.compile(r"^[A-Za-z0-9._@-]{1,64}$")
 
 
+class FeeCheckSummary(BaseModel):
+    """The nightly fee integrity check, counts only: no student or payment data (R9)."""
+
+    status: Literal["never", "ok", "mismatch", "failed"]  # of the latest run
+    last_checked_at: datetime | None  # latest completed (ok / mismatch) run
+    stale: bool  # none completed in the last 48 hours
+    mismatch_count: int  # these three: of that completed run
+    challans_checked: int
+    payments_checked: int
+
+
 class SchoolSummary(BaseModel):
     id: UUID
     slug: str
@@ -43,6 +55,7 @@ class SchoolSummary(BaseModel):
     branches_count: int
     users_count: int
     last_login_at: datetime | None  # latest login of any user of the school
+    fee_check: FeeCheckSummary | None  # null: the fees module is off
 
 
 class SchoolList(BaseModel):
@@ -135,6 +148,32 @@ _COUNT_SQL = (
 _NO_FILTER = {"pat": None, "status": None, "limit": 1, "offset": 0}
 
 
+# fss_platform may read only these columns of the runs (migration 0015), never the findings.
+_FEE_CHECKS_SQL = (
+    "SELECT m.tenant_id, coalesce(l.status, 'never') AS status,"
+    " d.finished_at AS last_checked_at,"
+    " coalesce(d.finished_at < now() - make_interval(hours => :hours), true) AS stale,"
+    " coalesce(d.mismatch_count, 0) AS mismatch_count,"
+    " coalesce(d.challans_checked, 0) AS challans_checked,"
+    " coalesce(d.payments_checked, 0) AS payments_checked"
+    " FROM tenant_modules m"
+    " LEFT JOIN LATERAL (SELECT r.status FROM fee_integrity_runs r"
+    "   WHERE r.tenant_id = m.tenant_id ORDER BY r.started_at DESC LIMIT 1) l ON true"
+    " LEFT JOIN LATERAL (SELECT r.finished_at, r.mismatch_count, r.challans_checked,"
+    "   r.payments_checked FROM fee_integrity_runs r"
+    "   WHERE r.tenant_id = m.tenant_id AND r.status <> 'failed'"
+    "   ORDER BY r.started_at DESC LIMIT 1) d ON true"
+    " WHERE m.module_key = 'fees' AND m.enabled AND m.tenant_id = ANY(:ids)"
+)
+
+
+async def _fee_checks(db: PlatformDB, ids: list[UUID]) -> dict[UUID, FeeCheckSummary]:
+    rows = await db.session.execute(
+        text(_FEE_CHECKS_SQL), {"ids": ids, "hours": FEE_CHECK_STALE_HOURS}
+    )
+    return {r.tenant_id: FeeCheckSummary.model_validate(r, from_attributes=True) for r in rows}
+
+
 async def school_detail(db: PlatformDB, tenant_id: UUID) -> SchoolDetail:
     s = db.session
     row = (await s.execute(text(_SUMMARY_SQL), {**_NO_FILTER, "id": tenant_id})).first()
@@ -179,6 +218,7 @@ async def school_detail(db: PlatformDB, tenant_id: UUID) -> SchoolDetail:
     ).first()
     return SchoolDetail(
         **row._asdict(),
+        fee_check=(await _fee_checks(db, [tenant_id])).get(tenant_id),
         domains=list(domains),
         branding=Branding(**brand._asdict()) if brand else None,
         modules=[SchoolModule(**m._asdict()) for m in modules],
@@ -205,7 +245,9 @@ async def list_schools(
             text(_SUMMARY_SQL), {**params, "id": None, "limit": limit, "offset": offset}
         )
     ).all()
-    return SchoolList(items=[SchoolSummary(**r._asdict()) for r in rows], total=total)
+    checks = await _fee_checks(db, [r.id for r in rows])
+    items = [SchoolSummary(**r._asdict(), fee_check=checks.get(r.id)) for r in rows]
+    return SchoolList(items=items, total=total)
 
 
 @router.get("/{tenant_id}", operation_id="getSchool")

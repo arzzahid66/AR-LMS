@@ -6,7 +6,7 @@
 
 -include .env
 
-API_TARGETS := migrate seed openapi test-api lint-api
+API_TARGETS := migrate seed openapi test-api lint-api fee-check
 $(API_TARGETS): export DATABASE_URL := $(DATABASE_URL)
 $(API_TARGETS): export MIGRATION_DATABASE_URL := $(MIGRATION_DATABASE_URL)
 $(API_TARGETS): export JWT_SECRET := $(JWT_SECRET)
@@ -17,7 +17,7 @@ $(API_TARGETS): export PLATFORM_JWT_SECRET := $(PLATFORM_JWT_SECRET)
 COMPOSE := docker compose -f infra/docker-compose.yml $(if $(wildcard .env),--env-file .env)
 API := cd apps/api && uv run
 
-.PHONY: dev down migrate seed openapi gen-client test test-api test-web lint lint-api lint-web e2e
+.PHONY: dev down migrate seed fee-check openapi gen-client test test-api test-web lint lint-api lint-web e2e
 
 dev: ## Start postgres, pgbouncer, redis and the api (http://127.0.0.1:8000/health)
 	$(COMPOSE) up -d --build --wait
@@ -30,6 +30,9 @@ migrate: ## Alembic upgrade head as the owner role (MIGRATION_DATABASE_URL)
 
 seed: ## Dev-only demo schools (al-noor.localhost, city-grammar.localhost) as the owner role
 	$(API) python -m scripts.seed_dev
+
+fee-check: ## Run the fee integrity check now for every school with fees on
+	$(API) python -m scripts.fee_check --all
 
 openapi: ## Export the API schema to packages/api-client/openapi.json (no DB needed)
 	$(API) python -m app.openapi_export ../../packages/api-client/openapi.json

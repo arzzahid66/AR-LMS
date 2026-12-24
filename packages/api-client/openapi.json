@@ -2136,6 +2136,204 @@
         "title": "FeeCell",
         "type": "object"
       },
+      "FeeCheck": {
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/FeeCheckFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "last_completed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeeCheckRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeeCheckRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "latest",
+          "last_completed",
+          "stale",
+          "findings",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "title": "FeeCheck",
+        "type": "object"
+      },
+      "FeeCheckFinding": {
+        "properties": {
+          "challan_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Challan Id"
+          },
+          "challan_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Challan No"
+          },
+          "expected": {
+            "description": "Paisa; for reversed_twice a count",
+            "title": "Expected",
+            "type": "integer"
+          },
+          "found": {
+            "description": "Paisa; for reversed_twice a count",
+            "title": "Found",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "challan_total",
+              "over_paid",
+              "negative_paid",
+              "void_paid",
+              "discount_line",
+              "previous_balance",
+              "payment_allocations",
+              "allocation_student",
+              "allocation_sign",
+              "reversal_mirror",
+              "reversal_allocations",
+              "reversed_twice"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "payment_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Id"
+          },
+          "receipt_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt No"
+          }
+        },
+        "required": [
+          "kind",
+          "challan_id",
+          "challan_no",
+          "payment_id",
+          "receipt_no",
+          "expected",
+          "found"
+        ],
+        "title": "FeeCheckFinding",
+        "type": "object"
+      },
+      "FeeCheckRun": {
+        "properties": {
+          "challans_checked": {
+            "title": "Challans Checked",
+            "type": "integer"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "title": "Finished At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mismatch_count": {
+            "title": "Mismatch Count",
+            "type": "integer"
+          },
+          "payments_checked": {
+            "title": "Payments Checked",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ok",
+              "mismatch",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "started_at",
+          "finished_at",
+          "challans_checked",
+          "payments_checked",
+          "mismatch_count"
+        ],
+        "title": "FeeCheckRun",
+        "type": "object"
+      },
       "FeeHead": {
         "properties": {
           "frequency": {
@@ -9475,6 +9673,104 @@
         "summary": "Update Fee Head",
         "tags": [
           "fees",
+          "fees"
+        ]
+      }
+    },
+    "/api/v1/fees/integrity": {
+      "get": {
+        "description": "The latest nightly fee check of the school and what it found.",
+        "operationId": "getFeeCheck",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeeCheck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied or module off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found (also outside your branches)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict with the ledger or existing data"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Fee Check",
+        "tags": [
           "fees"
         ]
       }

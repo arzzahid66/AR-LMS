@@ -7,6 +7,8 @@ from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MIN_JWT_SECRET_LENGTH = 32
+# A school whose last completed fee check is older than this is never shown as OK (M4).
+FEE_CHECK_STALE_HOURS = 48
 
 
 class Settings(BaseSettings):

@@ -450,6 +450,27 @@ export interface components {
              */
             next: "totp";
         };
+        /**
+         * FeeCheckSummary
+         * @description The nightly fee integrity check, counts only: no student or payment data (R9).
+         */
+        FeeCheckSummary: {
+            /** Challans Checked */
+            challans_checked: number;
+            /** Last Checked At */
+            last_checked_at: string | null;
+            /** Mismatch Count */
+            mismatch_count: number;
+            /** Payments Checked */
+            payments_checked: number;
+            /** Stale */
+            stale: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "never" | "ok" | "mismatch" | "failed";
+        };
         /** Flag */
         Flag: {
             /** Description */
@@ -659,6 +680,7 @@ export interface components {
             created_at: string;
             /** Domains */
             domains: string[];
+            fee_check: components["schemas"]["FeeCheckSummary"] | null;
             /**
              * Id
              * Format: uuid
@@ -731,6 +753,7 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            fee_check: components["schemas"]["FeeCheckSummary"] | null;
             /**
              * Id
              * Format: uuid

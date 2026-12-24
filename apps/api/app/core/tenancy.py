@@ -22,7 +22,7 @@ from uuid import UUID
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.core.config import get_settings
 from app.core.db import get_sessionmaker
@@ -33,6 +33,8 @@ DEV_TENANT_HEADER = "x-tenant"
 # Actor for writes made before anyone is authenticated (failed-login counters, reset-link
 # requests). Real users are uuidv7 and can never collide with it.
 ANONYMOUS_ACTOR = UUID("00000000-0000-0000-0000-000000000000")
+# Actor for writes made by background jobs (the nightly fee check).
+SYSTEM_ACTOR = UUID("00000000-0000-0000-0000-00000000fee5")
 
 
 class Auth(Enum):
@@ -73,6 +75,17 @@ async def act_as(session: AsyncSession, user_id: UUID) -> None:
     """Set the acting user (audit stamping) for the rest of this transaction."""
     await session.execute(
         text("SELECT set_config('app.user_id', :user_id, true)"), {"user_id": str(user_id)}
+    )
+
+
+async def set_job_context(conn: AsyncConnection, tenant_id: UUID) -> None:
+    """Context of one background-job transaction for one school (fss_app, RLS applies)."""
+    await conn.execute(
+        text(
+            "SELECT set_config('app.tenant_id', :tenant_id, true),"
+            " set_config('app.user_id', :user_id, true), set_config('app.client_ip', '', true)"
+        ),
+        {"tenant_id": str(tenant_id), "user_id": str(SYSTEM_ACTOR)},
     )
 
 

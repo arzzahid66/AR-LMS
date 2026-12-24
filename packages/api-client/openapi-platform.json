@@ -325,6 +325,59 @@
         "title": "Challenge",
         "type": "object"
       },
+      "FeeCheckSummary": {
+        "description": "The nightly fee integrity check, counts only: no student or payment data (R9).",
+        "properties": {
+          "challans_checked": {
+            "title": "Challans Checked",
+            "type": "integer"
+          },
+          "last_checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Checked At"
+          },
+          "mismatch_count": {
+            "title": "Mismatch Count",
+            "type": "integer"
+          },
+          "payments_checked": {
+            "title": "Payments Checked",
+            "type": "integer"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "never",
+              "ok",
+              "mismatch",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "last_checked_at",
+          "stale",
+          "mismatch_count",
+          "challans_checked",
+          "payments_checked"
+        ],
+        "title": "FeeCheckSummary",
+        "type": "object"
+      },
       "Flag": {
         "properties": {
           "description": {
@@ -804,6 +857,16 @@
             "title": "Domains",
             "type": "array"
           },
+          "fee_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeeCheckSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -885,6 +948,7 @@
           "branches_count",
           "users_count",
           "last_login_at",
+          "fee_check",
           "timezone",
           "domains",
           "branding",
@@ -985,6 +1049,16 @@
             "title": "Created At",
             "type": "string"
           },
+          "fee_check": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeeCheckSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -1044,7 +1118,8 @@
           "created_at",
           "branches_count",
           "users_count",
-          "last_login_at"
+          "last_login_at",
+          "fee_check"
         ],
         "title": "SchoolSummary",
         "type": "object"
