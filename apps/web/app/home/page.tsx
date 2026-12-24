@@ -36,11 +36,6 @@ export default async function HomePage() {
       </header>
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col gap-4 p-4">
         <h1 className="text-lg font-semibold">{t("auth.home.title")}</h1>
-        {me.permissions.includes("fees.view") ? (
-          <Suspense fallback={null}>
-            <FeeCheckNotice />
-          </Suspense>
-        ) : null}
         <Card>
           <CardTitle>{t("auth.home.signedInAs", { username: me.username })}</CardTitle>
           <CardDescription>{t("auth.home.menusSoon")}</CardDescription>
@@ -69,6 +64,12 @@ export default async function HomePage() {
             {t("auth.home.changePassword")}
           </a>
         </Card>
+        {/* Under the buttons, so that arriving late it moves none of them. */}
+        {me.permissions.includes("fees.view") ? (
+          <Suspense fallback={null}>
+            <FeeCheckNotice />
+          </Suspense>
+        ) : null}
       </main>
       {branding.show_powered_by ? <PoweredBy /> : null}
     </div>

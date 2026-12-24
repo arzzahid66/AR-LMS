@@ -51,7 +51,9 @@ describe("fee check notice", () => {
       given(over);
       const out = await notice();
       expect(out).not.toContain("add up.");
-      expect(out).toContain("Last");
+      expect(out).toContain("fee-check-banner");
+      expect(out).not.toContain("fee-check-line"); // the banner says it; no second line
+      expect(out).toContain('href="/admin/fees/check"');
     }
     given({ latest: run("failed") }); // the last finished check is clean and recent
     const out = await notice();

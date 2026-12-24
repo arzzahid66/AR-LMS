@@ -8,7 +8,7 @@ export const getFeeCheck = (page = 1) =>
   scall((c) => c.GET("/api/v1/fees/integrity", { params: { query: { page } }, cache: "no-store", signal: signal() }));
 
 /**
- * The nightly fee check: a banner when something is wrong or old, and (with `line`) the "Last checked" line.
+ * The nightly fee check: a banner when something is wrong or old, else (with `line`) the "Last checked" line.
  * Wrap in <Suspense>: it never throws for a failing API, and must not hold up the page around it.
  */
 export async function FeeCheckNotice({ line }: { line?: boolean }) {
@@ -17,7 +17,8 @@ export async function FeeCheckNotice({ line }: { line?: boolean }) {
   return (
     <>
       <FeeCheckBanner view={view} />
-      {line ? <LastChecked view={view} link /> : null}
+      {/* The banner already says when; the line under it would repeat it. */}
+      {line && !(view.kind === "checked" && view.banner) ? <LastChecked view={view} link /> : null}
     </>
   );
 }
@@ -35,18 +36,19 @@ function FeeCheckBanner({ view }: { view: FeeCheckView }) {
         <>
           <p>{t("fchk.banner.mismatch", { date, count: String(view.count) })}</p>
           <p>{t("fchk.nothingChanged")}</p>
-          <p>{t("fchk.next")}</p>
+          {/* Short on a phone: the advice is on the findings page. */}
+          <p className="max-sm:hidden">{t("fchk.next")}</p>
         </>
       ) : view.banner === "failed" ? (
         <>
           <p>{t("fchk.banner.failed")}</p>
           <p>{view.checkedAt ? t("fchk.line.lastFinished", { date }) : t("fchk.line.noneFinished")}</p>
-          <p>{t("fchk.banner.failedNext")}</p>
+          <p className="max-sm:hidden">{t("fchk.banner.failedNext")}</p>
         </>
       ) : (
         <>
           <p>{view.checkedAt ? t("fchk.banner.stale", { date }) : t("fchk.banner.never")}</p>
-          <p>{t("fchk.banner.staleNext")}</p>
+          <p className="max-sm:hidden">{t("fchk.banner.staleNext")}</p>
         </>
       )}
       {view.banner === "mismatch" && view.state === "failed" ? <p className="font-medium">{t("fchk.latestFailed")}</p> : null}

@@ -30,6 +30,9 @@ export async function ApiFeeCheckPage({ page }: { page: number }) {
     <div className="flex max-w-2xl flex-col gap-4">
       <PageHeader title={t("fchk.title")} description={t("fchk.intro")} back={{ href: "/admin/fees", label: t("fd.backFees") }} />
       <LastChecked view={view} />
+      {/* What to do about a failed or old check: a phone's banner leaves this to here. */}
+      {view.kind === "checked" && done && (view.banner === "failed" || view.banner === "stale") ? <p className="text-sm">{t(`fchk.banner.${view.banner}Next`)}</p> : null}
+      {view.kind === "checked" && view.state === "failed" && view.banner === "mismatch" ? <p className="text-sm">{t("fchk.banner.failedNext")}</p> : null}
       {count > 0 ? (
         <>
           <Card className="flex flex-col gap-1 text-sm">

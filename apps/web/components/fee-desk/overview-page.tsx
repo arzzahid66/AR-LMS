@@ -57,9 +57,6 @@ export async function ApiFeesPage({ params }: { params: OverviewParams }) {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={t("nav.fees")} />
-      <Suspense fallback={null}>
-        <FeeCheckNotice line />
-      </Suspense>
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {manage ? (
           <>
@@ -84,6 +81,10 @@ export async function ApiFeesPage({ params }: { params: OverviewParams }) {
           {waiting?.kind === "ok" && waiting.data.pending_count > 0 ? t("fd.disc.linkCount", { count: String(waiting.data.pending_count) }) : t("fd.disc.title")}
         </Link>
       </div>
+      {/* Below the buttons: it arrives late on a slow line and must not move what the thumb is aiming at. */}
+      <Suspense fallback={null}>
+        <FeeCheckNotice line />
+      </Suspense>
 
       <Card className="flex flex-col gap-1">
         <CardTitle>{t("fd.today.title", { date: formatDate(today.data.date) })}</CardTitle>
