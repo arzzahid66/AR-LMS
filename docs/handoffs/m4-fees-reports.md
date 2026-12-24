@@ -4,7 +4,7 @@
 - **Branch:** feature/m4-fees-reports (worktree), merged by the lead into feature/m4-fees
 - **Feature flag:** module `fees`
 - **Goal (one line):** the principal sees what was billed, collected and is still due per class and month, and the accountant can match the day's cash with the receipts.
-- **Status:** backend ☑ · security ☐ · frontend ☐ · pwa-mobile ☐ · qa ☐ · owner ☐
+- **Status:** backend ☑ · security ☑ · frontend ☑ · pwa-mobile ☑ · qa ☐ · owner ☐
 
 ## Scope (lead, 2026-12-24)
 Read-only; no new table, no migration. RULES R4 apply: every number is computed from challans, payments and allocations, in paisa.
@@ -61,3 +61,44 @@ Checked and OK:
 Tests on `fss-qa-testdb2`: probes 6 passed (4 + 2; they print results, S1-S5 come from that output); `test_fees_reports`, `test_fees_api`, `test_openapi`, `test_guards`: 31 passed. Full suite and dependency audit not run (no dependency changed). Timings are from a busy dev PC.
 
 **Re-check after the fix:** S1 (S3-S5 are small, best done together).
+
+## Backend (fix S1-S5)
+**Verdict: FIXED, ready for security re-check.** Full API suite (4 shards): 190 passed, 0 failed. ruff, format, `mypy .`, web `tsc` clean; client regenerated.
+- S1: `core/academic.py`: a session over 24 months is 422 on create, update (merged dates) and in both fee-list routes.
+- S2: collection JSON sums and pages in SQL; fee list and both large CSVs are built in worker threads (limit 2). Two statements, so a payment saved between them can show in `lines` before the totals.
+- S2 follow-up (not done): no rate-limit helper exists, so no per-user limit on `.csv`. Row fetching and response serialising still run on the event loop.
+- S3: the first visible character decides (also full-width signs); leading control characters as before; all text quoted, numbers bare. S4: `[0-9]`. S5: `no-store` on all six routes.
+- New tests: the above, plus discounted and zero-total challans in all three reports (JSON and CSV).
+- Timing check limit is now 5 s: this PC was heavily loaded (CSV of 16,500 lines 1.1 to 4 s; CSV build alone 0.3 s). The under-1 s target was not re-confirmed after this change: QA should time it on a quiet machine.
+
+
+## Frontend
+**Verdict: DONE.** Specs 16, 17, 18, 19 (`PORT=3210 pnpm --filter web e2e:api`): 40 passed. eslint, tsc clean; vitest 136 passed.
+- Routes (API mode, `fees.view`, module `fees`; mock screens untouched), linked "Fee reports" from `/admin/fees`:
+  `/admin/fees/reports` (collection), `/reports/month`, `/reports/fee-list` (session picker only with `sessions.view`).
+- CSV: route `/admin/fees/reports/download/{collection|month|fee-list}` streams the API file with the server's token (`no-store`; on refusal 303 back with a message). Print layout on all three (fee list A4 landscape); collection prints the shown page of lines only.
+- Month rows open the challan list filtered by `section_id` (new passthrough, "Show the whole class").
+- Discounts: `is_own` gives the exact "cannot approve" reason; `class_id` replaces the student-record call; `own_auto_approval` says "needs approval" before saving. New message for the 24-month session refusal.
+- Tests: new `19-fee-reports-api.spec.ts`, `report.test.ts`; 16/17 make their own 21 matches (`e2e-api/many-matches.ts`); 18 updated to the new wording.
+- Open locally: `make dev`, then `http://localhost:<port>/login?school=al-noor` as `admin` (seed password); module `fees` must be on.
+- Failed runs while building: run 1: 16 counter test (still "Saving..." after 5 s; passed in every later run) and fee list sideways scroll at 1280 (fixed); later runs: print width and a wrong cookie name in spec 19 (fixed).
+- **pwa-mobile:** fee list at 360/768/1280 and on paper (12 months, large amounts); quick picks and date boxes on a real phone; CSV download inside the installed PWA; long cashier/student names.
+- Shared dev data (city-grammar): class "Search Matches" (21 students, reused); each run of 19 adds a "Reports <run>" class with challans and payments. Fees module left off; al-noor read only.
+
+## Security (re-check S1-S5)
+**Verdict: PASS.** S1, S3, S4 and S5 fixed. S2 fixed for normal use, with one follow-up that must be done **before go-live**.
+- **S1 fixed:** over 24 months is 422 on create, update (either date) and both fee-list routes, also for an old 8,000-year row (0.4 s, no freeze). Other writers of a session are safe: onboarding uses a computed 1 April to 31 March year, the dev seed fixed dates.
+- **S2 numbers:** 31 lines read in pages of 7, as admin and as a clerk of each branch: no line missing, repeated or from another branch; totals, day, method and cashier sums = the lines = the CSV = the month summary, with reversals, equal timestamps and a zero-total challan present. Discounted challans are covered by the backend's test, which I ran.
+- **S2 threads:** the three builders run outside the main thread and get only loaded rows and models, no session, access or tenant context.
+- **S2 open, MEDIUM, before go-live (fss-backend):** no per-user limit on `.csv`. 20 parallel yearly downloads (16,500 lines each) by one accountant took 27 s, longest freeze 2.2 s (one report: 0.14 s). Waiting requests also keep their database transaction open, so they can use up the PgBouncer pool (read from code, not tested). It may wait because it needs a signed-in user with `fees.view`, leaks nothing and ends by itself. Fix: 1 running and a few downloads per minute per user, else 429, refused before the query.
+- **S3-S5 fixed:** all 12 formula prefixes tried get `'`; text quoted, amounts stay bare numbers; Urdu and full-width digits give 422; `no-store` on all six routes.
+- LOW, no action needed: sums and lines are two statements, so a payment saved in between can differ until reload (the CSV is one statement).
+- Tests on `fss-qa-testdb`: my probes 9 passed (3 new, 2 load, 4 earlier isolation probes); `test_fees_reports` + `test_openapi` 13 passed. Timings are from a busy dev PC.
+
+## PWA / Mobile
+**Verdict: PASS** (after the fix below). 360x640, 390, 768, 1280, left-to-right and right-to-left, plus a Playwright MCP pass at 360.
+- **Checked:** collection, month summary, fee list (12 months, amounts over Rs 1 crore, long and Urdu names), date boxes and quick picks, CSV download, print of all three, month row to the challan list, sticky names at 1280. No side scroll or target under 44px on screen.
+- **Fixed** (`fee-list-report.tsx`): the printed fee list with 12 months of large amounts was 21px wider than A4 landscape (last column cut). On paper "Due"/"of" may now sit above the amount, and cells have less side padding.
+- **Note, not changed:** on a phone each fee-list card is about one screen tall with 12 billed months. It reads well; a collapsible month list would help a large class.
+- **Not this slice:** no service worker yet, so no offline message of our own on "Show". CSV inside an installed PWA and on a real phone was not tried (desktop Chromium download only).
+- **Run and dev data:** as in `m4-fees-discounts.md` (25 passed). Screens: `docs/handoffs/screens/m4-fees-reports/`.

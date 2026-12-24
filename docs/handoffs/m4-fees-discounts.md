@@ -4,7 +4,7 @@
 - **Branch:** feature/m4-fees (stacked on feature/m2-academics)
 - **Feature flag:** module `fees`
 - **Goal (one line):** a school gives a student a discount with a reason and, above its limit, the principal's approval; the next challans carry it, and show unpaid earlier months as linked "previous balance" lines.
-- **Status:** backend ☑ · security ☑ · frontend ☑ · pwa-mobile ☐ · qa ☐ · owner ☐
+- **Status:** backend ☑ · security ☑ · frontend ☑ · pwa-mobile ☑ · qa ☐ · owner ☐
 
 ## Scope (lead, 2026-12-24)
 RULES R4 and `docs/DB-ARCHITECTURE.md` §6.5, §6.7 apply. Lead assumptions are marked (A); the owner can overrule them.
@@ -130,3 +130,17 @@ Challans: preview students have `discounts`, `total_minor`, `held_heads`, state 
 - **W1 low, fss-frontend** (`permission-matrix.tsx:74`): kept unknown keys are sent as hidden inputs, so a person could save a right they never saw. Not reachable now (the API returns only catalog keys). Fix: show them as read-only text.
 - **W2 low, fss-backend, older than this slice** (`iam.py`, `set_role_permissions`): the form sends the full list, so a stale page puts back a right another admin just removed (confirmed at API level; the saver must hold it; audited). Fix: send the loaded list too and answer 409 if it changed.
 - **Info, owner:** `fees.view` holders see discount reasons, decision notes and staff names of their branches only; not on the printed challan. Accept, or show reasons only with `fees.waive` / `fees.approve`.
+
+## PWA / Mobile
+**Verdict: PASS** (after the fixes below). 360x640, 390, 768, 1280, left-to-right and right-to-left, plus a Playwright MCP pass at 360.
+- **Checked:** ask form, list tabs, approve/reject/end, school limit, generate preview with a held student, challan (discount + 11 previous lines) and receipt on screen and on A4 (one page each), role editor. No side scroll or target under 44px.
+- **Fixed** (`components/fee-desk/`, `lib/fee-desk/offline.ts` new):
+  - Student page: after "Approve" the card kept the approval box open on an already approved discount (`DiscountDecision` now keyed by status).
+  - Dropped connection on approve/reject/end or "Save limit" replaced the page with the error screen and lost the text; now an inline message, text kept.
+  - Ask form: focus goes into the form, back to the button on cancel/save, and to the first mistake (it was above the fold, unseen). Cancel in the reason box returns focus too.
+- **Role editor** (lead's `permission-matrix.tsx` edit, not touched by me): fine on a phone; the read-only "unshown" keys wrap. Minor, later: `text-left` in the table headers should be `text-start` for Urdu.
+- **Not this slice:** there is no service worker yet, so opening a page or "Show" with no connection gives the browser's own offline page. The void-challan reason form was not tried offline.
+- **Run:** `PORT=3210 pnpm --filter web e2e:api 16-fees 18-fee 19-fee 20-fee`: 25 passed; eslint, tsc clean; vitest 136 passed. New `20-fee-screens-mobile.spec.ts` (6 tests).
+- **Failed runs while working:** spec 20 failed 4 times (test data outside the session and a wrong message filter; the focus defects above; print width, see reports).
+- **Screens:** `docs/handoffs/screens/m4-fees-discounts/`.
+- **Dev data (city-grammar):** class "Mobile Screens" (2 students, challans for the session, 1 payment, discounts, 1 voided challan), heads "Screens ..."; specs 16/18/19 added their usual rows. Limit restored, fees off. al-noor only read.
