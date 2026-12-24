@@ -41,6 +41,7 @@ Every person and every AI agent working on this repo must follow them. If a task
 4. Discounts/waivers/write-offs need the `fees.waive` permission + a mandatory reason; above the school's limit they need principal approval.
 5. Arrears carry forward automatically as "previous balance" lines linked to the original challans.
 6. A nightly integrity check verifies every challan balance and alerts on mismatch.
+7. Staff with `fees.manage` in a branch see the full guardian phone in that branch's defaulters list, because they make the reminder calls (owner decision 2026-12-24). Elsewhere the student-record masking rule stays.
 
 ## R5. Modular, feature-flagged, white-label
 1. Every feature is a **self-contained module** (own router, models, migrations, permissions, menu entries) registered in a module registry. Modules depend only on **core** (tenants, users, roles, branches, sessions, classes, students), never on each other's internals; they communicate via core services/events.
@@ -68,6 +69,7 @@ Every person and every AI agent working on this repo must follow them. If a task
 2. One record per student per day; repeat scans update check-in/out.
 3. When a teacher saves attendance, **every parent is notified**: present ("reached school, attendance marked"), late, or absent. Alerts wait for an undo window (default 5 min); corrections send an update. "Absent" alerts cannot be muted by parents.
 4. Students are never auto-marked absent silently; teachers confirm unmarked students.
+5. An attendance record keeps the section it was marked in. After a section change, old attendance stays with the old section (owner decision 2026-12-24).
 
 ## R9. Super Admin console (platform owner) (decided 2026-12-22)
 A separate platform area (`apps/web/app/(platform)`, platform API with its own role; never reachable from a school's portal) where **we** manage the whole business:

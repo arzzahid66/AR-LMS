@@ -8,7 +8,7 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 
 ## Current status
 - **Phase:** 1, M1 (auth, roles, branches + Super Admin v1): in progress
-- **Now:** all 5 M1 slices READY FOR OWNER (2026-12-23). **Demo sprint (3 days, owner 2026-12-23):** core slices of M2/M3/M4 for a demo, see [docs/demo-sprint.md](docs/demo-sprint.md) (PLAN unchanged; deferred items finished later in the same milestones). **Priority: finish the demo sprint first (day 1 → 2 → 3), then the deferred items.** Day 1 `m2-academics-core` READY FOR OWNER on `feature/m2-academics` (stacked on `feature/m1-auth`). Day 2 `m3-attendance-core` READY FOR OWNER (2026-12-24). Day 3 `m4-fees-core` READY FOR OWNER (2026-12-24): **sprint slices complete.** Next: owner tries the demo, then the deferred M2–M4 items, starting with fees Q1/Q2
+- **Now:** all 5 M1 slices READY FOR OWNER (2026-12-23). **Demo sprint (3 days, owner 2026-12-23):** core slices of M2/M3/M4 for a demo, see [docs/demo-sprint.md](docs/demo-sprint.md) (PLAN unchanged; deferred items finished later in the same milestones). **Priority: finish the demo sprint first (day 1 → 2 → 3), then the deferred items.** Day 1 `m2-academics-core` READY FOR OWNER on `feature/m2-academics` (stacked on `feature/m1-auth`). Day 2 `m3-attendance-core` READY FOR OWNER (2026-12-24). Day 3 `m4-fees-core` READY FOR OWNER (2026-12-24): **sprint slices complete.** Follow-up fixes `m4-demo-fixes` READY FOR OWNER (2026-12-24), dev DB reset with clean demo data. Next: owner tries the demo, then the deferred M2–M4 items
 - **Owner decisions pending:** (1) may a principal grant/remove the admin role (now yes, R2.3 same level; security L1)? (2) keep login counters (`last_login_at`, `failed_login_count`) out of the `users` audit log? (3) should branch-scoped staff with `users.view` see only their branch's users, and should phones be masked (R8)? (now: whole school, unmasked; `m1-school-ui` security L3)
 - **Branch:** `feature/m2-academics` ← `feature/m1-auth` (stacked on `feature/phase-0b-foundation` ← `feature/phase-0a-prototype`; nothing pushed, push needs owner)
 - **Blocked on owner:** create root `.env` (needs `JWT_SECRET` ≥ 32 chars, `FSS_APP_PASSWORD`, `FSS_OWNER_PASSWORD`, local values only); without it no API tests/QA can run. Also create `.env.example` at repo root (template in `docs/handoffs/0b-api-skeleton.md`; agents may not write `.env*` files)
@@ -36,18 +36,24 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 
 ## Log (current milestone)
 
+### 2026-12-24: Demo sprint fixes (`m4-demo-fixes`)
+- Fees: a refused cashier sees "Nothing was saved" with the other receipt; an unanswered payment survives a reload and can be checked, saved or forgotten; "Paid today" on the collect page; 20+ matches hint. Migration 0012: attendance keeps the section it was marked in. 10 s clock leeway for tokens
+- Owner decisions: full guardian phone in defaulters for `fees.manage` (RULES R4.7), attendance stays with its section (R7.5)
+- Dropdowns fell back to the old value after saving (section, school plan and others): fixed. Seed gives every demo school a current session. Dev DB reset; old one kept as `fss_backup_20261224`
+- Pipeline: backend → security PASS → frontend → pwa-mobile PASS → qa SEND BACK (dropdown bug) → fixed, full suite re-run by the lead: **READY FOR OWNER** (api 172, web 118, mock e2e 89, API-mode e2e 147 + 3 skipped)
+- Open: DB-level guard on `section_id` (security S2); deploy 0012 together with the API, outside school hours (S3); a cashier who ignores the warnings can still save an old attempt
+
 ### 2026-12-24: Demo sprint day 3, fees core (`m4-fees-core`)
 - Migrations 0010, 0011 + module `fees`: fee heads, class fees, monthly challans, collection (oldest challan first, no over-payment), receipts, reversal, void, defaulters; insert/reverse-only ledger enforced by DB triggers and grants; new permission `fees.reverse` (admin/principal); fee screens in API mode
 - Pipeline: backend → security PASS (S1, S4 fixed) → frontend → pwa-mobile PASS → qa **READY FOR OWNER** (api 164, web 112, mock e2e 89, API-mode e2e 139 + 3 skipped)
-- **Fix before a real school collects fees:** Q1 the second of two cashiers saving the same balance is not told that nothing was saved; Q2 a part payment repeated after a lost connection + reload is recorded twice (the idempotency key is lost on reload)
-- Open lows: Q3 student search stops at 20 without saying so; Q4 no clock leeway in `core/tokens.py`; security S3 (store branch before any student branch change), S5, S6; frontend B1; defaulters not paged. Deferred: arrears lines (R4.5), nightly integrity check (R4.6)
-- **Owner decision:** full parent phone numbers for the accountant in the defaulters list? (now masked; lead recommends yes)
+- **Fixed in `m4-demo-fixes`:** Q1 the second of two cashiers saving the same balance is not told that nothing was saved; Q2 a part payment repeated after a lost connection + reload is recorded twice (the idempotency key is lost on reload)
+- Open lows: security S3 (store branch before any student branch change), S5, S6; frontend B1; defaulters not paged. Deferred: arrears lines (R4.5), nightly integrity check (R4.6)
 
 ### 2026-12-24: Demo sprint day 2, attendance core (`m3-attendance-core`)
 - Migration 0009 `student_attendance`; module `attendance`: teacher marks own class (all present, tap absentees, save, same-day edit), office day view, past-day correction, monthly report; "office" = also `academics.manage` in the branch; school-timezone dates; unmarked is never shown as absent
 - Also: M2 lows L6 and L7 fixed; unsaved-marks warning on in-app links; e2e specs 00/06 restore the current session; API e2e port configurable (`PORT=3210 pnpm --filter web e2e:api`, 3200 may be taken)
 - Pipeline: backend → security PASS (L1 fixed) → frontend → pwa-mobile PASS → qa **READY FOR OWNER** (api 150, web 106, mock e2e 89, API-mode e2e 106 + 3 skipped)
-- Open: **owner decision:** store the section on the attendance record (lead recommends yes, before real data) or let history follow the student; security L3; B1 (module `students` off sends the office link to `/teacher`); B2 (M2 spec 09 leaves "Zaramy… Qureshi" students in al-noor: clean the dev DB before the demo); Back button drops unsaved taps
+- Open: security L3; B1 (module `students` off sends the office link to `/teacher`); Back button drops unsaved taps
 
 ### 2026-12-23: Demo sprint day 1, academics core (`m2-academics-core`)
 - Migration 0008 + module `students`: classes, sections, subjects, families, guardians, students, enrollments, staff (RLS, audit, branch scope); API-mode screens for students, academics setup and staff; module off by default, on for al-noor in the seed
