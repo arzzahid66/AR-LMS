@@ -180,3 +180,8 @@
 - **For QA:** that test and others on the setup page need the fix above or a clean dev database. The stray `02-platform-ui.spec.ts.probe` is still there.
 - **Not tested:** a real phone or screen reader, and the screens against a real mismatch.
 - **Dev data:** the specs added their usual rows (02: one school, plan and flag); city-grammar fees left off; al-noor only read.
+
+## Frontend (setup page speed)
+- Cause (measured, API under 0.15 s): city-grammar (140 classes, 111 heads) rendered a form in every closed class: 11.9 MB HTML, 16,349 fields. Fix: `components/fee-desk/class-fees.tsx` builds a class's fees on first open and keeps them (typed input survives closing).
+- city-grammar before -> after: HTML 11.94 -> 0.62 MB; hydrated 2.2 -> 1.2 s; on a 4x slower CPU "Fee head name" was not reachable in 200 s -> 1.1 s. al-noor: 0.8 -> 0.7 s hydrated.
+- vitest 163 passed, eslint and tsc clean; API e2e `15`, `16`, `17`, `20`, `21`: 61 passed, 0 failed (includes the "no connection" test). Head edit forms left as they are.

@@ -1,11 +1,11 @@
 import { FeeProblem } from "@/components/fee-desk/bits";
-import { ClassFeesForm, HeadForm } from "@/components/fee-desk/setup-forms";
+import { ClassFees } from "@/components/fee-desk/class-fees";
+import { HeadForm } from "@/components/fee-desk/setup-forms";
 import { ActionButton } from "@/components/school/action-button";
 import { NoAccess, PageHeader, Pill } from "@/components/school/bits";
 import { Card, CardDescription } from "@/components/ui/card";
 import { setHeadActive } from "@/lib/fee-desk/actions";
 import { getT } from "@/lib/i18n";
-import { formatRupees } from "@/lib/money";
 import { settingsUser } from "@/lib/school/access";
 import { scall, signal } from "@/lib/school/api";
 import { can } from "@/lib/school/permissions";
@@ -69,35 +69,7 @@ export async function ApiFeeSetupPage() {
           <CardDescription>{t("fd.setup.noClasses")}</CardDescription>
         </Card>
       ) : (
-        classes.data.map((c) => {
-          const set = new Map(c.items.map((i) => [i.fee_head_id, i.amount_minor]));
-          // Saving replaces the whole list, so a switched-off head that still has an amount stays in the form.
-          const shown = heads.data.filter((h) => h.is_active || set.has(h.id));
-          return (
-            <details key={c.class_id} className="rounded-xl border bg-card p-3">
-              <summary className="flex min-h-11 cursor-pointer flex-wrap items-center justify-between gap-2 font-semibold">
-                <span className="min-w-0 break-words">{c.class_name}</span>
-                <span className="text-sm font-normal text-muted-foreground">{t("fd.setup.headCount", { count: String(set.size) })}</span>
-              </summary>
-              {manage && c.editable && shown.length > 0 ? (
-                <ClassFeesForm classId={c.class_id} className={c.class_name} heads={shown.map((h) => ({ id: h.id, name: h.name, frequency: h.frequency, amount_minor: set.get(h.id) ?? null }))} />
-              ) : set.size === 0 ? (
-                <CardDescription>{t("fd.setup.notSet")}</CardDescription>
-              ) : (
-                <ul className="flex flex-col gap-1 pt-2 text-sm">
-                  {shown
-                    .filter((h) => set.has(h.id))
-                    .map((h) => (
-                      <li key={h.id} className="flex justify-between gap-2">
-                        <span className="min-w-0 break-words">{h.name}</span>
-                        <span className="tabular-nums">{formatRupees(set.get(h.id)!)}</span>
-                      </li>
-                    ))}
-                </ul>
-              )}
-            </details>
-          );
-        })
+        classes.data.map((c) => <ClassFees key={c.class_id} cls={c} heads={heads.data} manage={manage} />)
       )}
     </div>
   );
