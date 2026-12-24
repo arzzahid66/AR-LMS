@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChallanPills, FeeProblem, Line } from "@/components/fee-desk/bits";
+import { PdfButton } from "@/components/fee-desk/pdf-button";
 import { PrintButton } from "@/components/fee-desk/print-button";
 import { ReasonForm } from "@/components/fee-desk/reason-form";
 import { NoAccess, PageHeader } from "@/components/school/bits";
@@ -102,6 +103,8 @@ export async function ApiChallanPage({ id }: { id: string }) {
       </Card>
 
       <div className="flex flex-col gap-4 print:hidden">
+        {/* Void, paid and nothing-to-pay challans download too: the PDF says so. */}
+        <PdfButton key={c.id} target={{ kind: "challan", challan_id: c.id }} label={t("pdf.challan")} />
         {isVoid ? null : <PrintButton label={t("fd.challan.print")} />}
         {can(me.permissions, "fees.manage") && !nothingToPay && c.balance_minor + c.previous_balance_minor > 0 ? (
           <Link href={`/admin/fees/collect?student=${c.student_id}`} className={buttonVariants()}>

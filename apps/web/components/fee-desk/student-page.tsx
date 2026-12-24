@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChallanCard, FeeProblem, Line } from "@/components/fee-desk/bits";
+import { PdfButton } from "@/components/fee-desk/pdf-button";
 import { StudentDiscounts } from "@/components/fee-desk/student-discounts";
 import { NoAccess, PageHeader, Pill, RowLink } from "@/components/school/bits";
 import { buttonVariants } from "@/components/ui/button";
@@ -21,6 +22,13 @@ export async function ApiStudentFeesPage({ studentId }: { studentId: string }) {
   const r = await scall((c) => c.GET("/api/v1/fees/students/{student_id}", { params: { path: { student_id: studentId } }, cache: "no-store", signal: signal() }));
   if (r.kind !== "ok") return <FeeProblem result={r} />;
   const s = r.data;
+  // With nothing unpaid here, a slip is only worth printing if there are brothers or sisters. Without the
+  // student record (students.view) we cannot know, so the button stays.
+  const record =
+    s.balance_minor === 0 && can(me.permissions, "students.view")
+      ? await scall((c) => c.GET("/api/v1/students/{student_id}", { params: { path: { student_id: studentId } }, cache: "no-store", signal: signal() }))
+      : null;
+  const familyNothing = record?.kind === "ok" && record.data.siblings.length === 0;
   const klass = s.class_name ? `${s.class_name} - ${s.section_name}` : t("acd.students.notEnrolled");
 
   return (
@@ -44,6 +52,15 @@ export async function ApiStudentFeesPage({ studentId }: { studentId: string }) {
           {t("fees.collect")}
         </Link>
       ) : null}
+
+      {familyNothing ? (
+        <p className="rounded-md bg-muted px-3 py-2 text-sm">{t("pdf.familyNone")}</p>
+      ) : (
+        <div className="flex flex-col gap-1">
+          <PdfButton key={s.student_id} target={{ kind: "family", student_id: s.student_id }} label={t("pdf.family")} />
+          <p className="text-sm text-muted-foreground">{t("pdf.familyHint")}</p>
+        </div>
+      )}
 
       <StudentDiscounts student={s} me={me} />
 

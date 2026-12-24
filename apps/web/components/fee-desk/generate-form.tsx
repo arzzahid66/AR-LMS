@@ -5,6 +5,7 @@ import { useState, useTransition, type FormEvent } from "react";
 import { unstable_rethrow } from "next/navigation";
 import type { components } from "@fss/api-client";
 import { FormAlert } from "@/components/auth/form-bits";
+import { PdfButton } from "@/components/fee-desk/pdf-button";
 import { Line, rupees } from "@/components/fee-desk/line";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
@@ -51,7 +52,7 @@ function PlannedRow({ s }: { s: Planned }) {
 type Step =
   | { kind: "edit" }
   | { kind: "preview"; input: GenerateInput; preview: components["schemas"]["Preview"] }
-  | { kind: "done"; period: string; created: number; skipped: number; held: number; total_minor: number };
+  | { kind: "done"; section_id: string | null; period: string; created: number; skipped: number; held: number; total_minor: number };
 
 /** Choose, preview, confirm. Changing anything means a new preview. */
 export function GenerateForm({ classes, today }: { classes: ClassChoice[]; today: string }) {
@@ -92,7 +93,7 @@ export function GenerateForm({ classes, today }: { classes: ClassChoice[]; today
   const confirm = (input: GenerateInput) =>
     run(async () => {
       const r = await generateChallans(input);
-      if (r.ok) setStep({ kind: "done", period: input.period, created: r.created, skipped: r.skipped, held: r.held, total_minor: r.total_minor });
+      if (r.ok) setStep({ kind: "done", section_id: input.section_id, period: input.period, created: r.created, skipped: r.skipped, held: r.held, total_minor: r.total_minor });
       else setError(r.error);
     }, "fd.err.noAnswer");
 
@@ -116,6 +117,7 @@ export function GenerateForm({ classes, today }: { classes: ClassChoice[]; today
         <Link href={`/admin/fees?period=${step.period}&class_id=${chosen.id}`} className={buttonVariants()}>
           {t("fd.gen.open")}
         </Link>
+        <PdfButton target={{ kind: "class", class_id: chosen.id, period: step.period, section_id: step.section_id ?? undefined }} label={t("pdf.class")} />
         <Button type="button" variant="outline" onClick={() => setStep({ kind: "edit" })}>
           {t("fd.gen.another")}
         </Button>

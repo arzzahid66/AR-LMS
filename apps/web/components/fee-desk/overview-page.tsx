@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ClassPrint } from "@/components/fee-desk/class-print";
 import { ChallanCard, FeeProblem, Line, rupees } from "@/components/fee-desk/bits";
 import { NoAccess, PageHeader } from "@/components/school/bits";
 import { buttonVariants } from "@/components/ui/button";
@@ -28,10 +29,12 @@ export async function ApiFeesPage({ params }: { params: OverviewParams }) {
   const q = params.q?.trim().slice(0, 100) || undefined;
   const page = Math.min(Math.max(Math.trunc(Number(params.page)) || 1, 1), 10000);
   const get = { cache: "no-store" as const, signal: signal() };
-  const [today, list, classes] = await Promise.all([
+  const [today, list, classes, sections] = await Promise.all([
     scall((c) => c.GET("/api/v1/fees/collections/today", get)),
     scall((c) => c.GET("/api/v1/fees/challans", { ...get, params: { query: { period, class_id: classId, section_id: sectionId, status, overdue, q, page } } })),
     scall((c) => c.GET("/api/v1/fees/structures", get)),
+    // From the students module; without it a whole class is printed.
+    scall((c) => c.GET("/api/v1/students/sections", get)),
   ]);
   if (today.kind !== "ok") return <FeeProblem result={today} />;
   if (list.kind !== "ok") return <FeeProblem result={list} />;
@@ -136,6 +139,19 @@ export async function ApiFeesPage({ params }: { params: OverviewParams }) {
           balance: rupees(list.data.balance_minor),
         })}
       </p>
+      {classes.kind === "ok" && classes.data.length > 0 ? (
+        <ClassPrint
+          key={`${classId} ${sectionId} ${period}`}
+          classes={classes.data.map((c) => ({
+            id: c.class_id,
+            name: c.class_name,
+            sections: sections.kind === "ok" ? sections.data.filter((s) => s.class_id === c.class_id).map((s) => ({ id: s.id, name: s.name })) : [],
+          }))}
+          classId={classId}
+          sectionId={sectionId}
+          period={period ?? today.data.date.slice(0, 7)}
+        />
+      ) : null}
       {sectionId ? (
         <Link href={`/admin/fees?${new URLSearchParams({ ...(period ? { period } : {}), ...(classId ? { class_id: classId } : {}) })}`} className={buttonVariants({ variant: "outline" })}>
           {t("rep.wholeClass")}
