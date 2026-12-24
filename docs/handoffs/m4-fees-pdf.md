@@ -4,7 +4,7 @@
 - **Branch:** feature/m4-fees-pdf (worktree), merged by the lead into feature/m4-fees
 - **Feature flag:** module `fees`
 - **Goal (one line):** the office prints or sends a proper challan as a PDF: one student, a whole class at once, or one family slip with all brothers and sisters.
-- **Status:** backend ☑ · security ☑ · frontend ☑ · pwa-mobile ☑ · qa ☐ · owner ☐
+- **Status:** backend ☑ · security ☑ · frontend ☑ · pwa-mobile ☑ · qa ☑ · owner ☐
 
 
 ## Scope (lead, 2026-12-24)
@@ -120,3 +120,33 @@ Run: `docker build apps/api`; `tests/test_fees_pdf.py`. TS client not regenerate
 - **R2 low, fss-backend** (`pdf_render.py:269`): a closed browser does not stop the render; the school's class place stays taken until it ends (6 s here, at most 90 s once running). Acceptable; optional: watch for the disconnect and kill the worker.
 - **R3 low, fss-backend** (`pyproject.toml`): `weasyprint>=70.0` with a private method: pin `<71`. The worker runs as the same user as the API, so a native exploit could still read the API's environment; a separate user or container is a later hardening.
 - **Run:** image of 7847168: `test_fees_pdf.py` 14 passed (class of 60: 9.5 s), 3 attack tests passed; web `pdf.test.ts` 7 passed. Event loop delay p99 14 ms; one 1.7 s peak, cause not found (test setup included).
+
+## QA
+**Verdict: READY FOR OWNER** (608b6e1). No blocking defect.
+- **Added** `apps/web/e2e-api/23-fee-paper-api.spec.ts` (7 tests, uncommitted). It adds about 67 city-grammar students per run.
+- **PDF = screen = ledger, to the paisa:** discount, arrears, part payment, earlier month paid, one paisa, reversal, void (no payable).
+- **Class print:** roll order, void left out, one page each. **Family slip:** three classes, two branches, a child who left with dues; a main-branch user gets no junior child in text or total, and 404 on junior files; other school 404.
+- **Also:** principal and view-only get files, teacher / parent / module off refused (22 + 23); two class prints at once = one file, one "busy", retry works; session expiry, lost line, second tap (22).
+- **Logo:** both schools carry it with web on 3210; with no web server the PDF still comes without it (0.3-1.5 s).
+- **Page images and MCP:** challan, long name, Urdu (joined, right-to-left), family slip; PDF buttons at 360px; receipt at 360; month summary on desktop.
+- **FormAlert:** login and add-student errors in view at 360x560, no jump on load; settings and platform forms through the full suite. No regression found.
+- **Runs after the Docker restart:** `e2e:api` (3210) 195 passed, 0 failed, 3 skipped (stopped-service / lockout); API host 4 shards 202 passed, 2 skipped (no Pango on Windows); `test_fees_pdf.py` + report timing in the API image 15 passed.
+- **Runs finished before the drop, same code:** eslint, tsc, client clean; vitest 145 passed; mock `e2e` 89 passed; MCP and page images.
+- **Failed runs (my spec 23, fixed):** text extraction paired labels with wrong amounts (`pdftotext -layout`; the page image was right); a 30 s limit I set was too tight under load; two wrong selectors on the student form.
+- **Timing, quiet PC:** class of 60 6.2-7.6 s on the dev stack, 6.5 s in the image; class of 4 about 2 s. 1,500 students: reports 0.15-0.6 s (target under 1 s met).
+- **Under load** (browsers and builds running): class of 60 took 32-59 s. Inside the 120 s web limit, but size the server with this in mind.
+- **Low / for the owner:**
+  - One class print per school at a time; a second user sees "busy" and taps again.
+  - Urdu names print smaller and lighter than English ones (fss-backend).
+  - A logo needs `LOGO_BASE_URL`; this PC points to port 3210, so no logo when the web runs elsewhere. Set it for production.
+  - Security's R2 (closed browser does not stop a render) stays open.
+- **Not tested:** real printer, real phone, installed PWA, iOS saving, Safari / Firefox, a class of 100.
+- **State after:** ledger mismatches 0 (al-noor 60, city-grammar 960 challans); city-grammar fees off, limit 0; al-noor session 2026-27, December ungenerated, today unmarked, two discounts unchanged, logo set.
+
+**How to try (Roman Urdu)**
+1. Repo root par `make dev`, phir: `API_URL=http://127.0.0.1:8000 FSS_DEV_TENANT_HEADER=1 FSS_ENV=local pnpm --filter web exec next dev -p 3210`
+2. `http://localhost:3210/login?school=al-noor` kholein, user `admin`, password seed wala (dev test login).
+3. Fees mein koi challan kholein aur "Download PDF" dabayein: bank, school aur parent ki teen copies, logo ke sath.
+4. Fees list par "Print class challans": class aur month chun kar "Make the PDF" (bari class mein kuch second lagte hain, page band na karein).
+5. Kisi student ke fee page par "Family slip (PDF)": behan bhaiyon ke sab baqaya challan ek parche par.
+6. Receipt aur "Fee reports" bhi dekh lein; phone ke liye browser width 360px karein.

@@ -4,7 +4,7 @@
 - **Branch:** feature/m4-fees (stacked on feature/m2-academics)
 - **Feature flag:** module `fees`
 - **Goal (one line):** a school gives a student a discount with a reason and, above its limit, the principal's approval; the next challans carry it, and show unpaid earlier months as linked "previous balance" lines.
-- **Status:** backend ☑ · security ☑ · frontend ☑ · pwa-mobile ☑ · qa ☐ · owner ☐
+- **Status:** backend ☑ · security ☑ · frontend ☑ · pwa-mobile ☑ · qa ☑ · owner ☐
 
 ## Scope (lead, 2026-12-24)
 RULES R4 and `docs/DB-ARCHITECTURE.md` §6.5, §6.7 apply. Lead assumptions are marked (A); the owner can overrule them.
@@ -166,3 +166,10 @@ Challans: preview students have `discounts`, `total_minor`, `held_heads`, state 
 - B2: a month with a discount or earlier payment reads: discounts, month total, paid earlier, paid now. B3: the losing approver gets the message and only "Reload".
 - R1: "Total of the classes below". `permission-matrix` uses `text-start`. B2 and B3 checks added to spec 21.
 - First run: 40 passed, 1 failed (spec 20: the longer offline message was 99% on screen at 360x640), 2 not run; message shortened.
+
+## QA (re-check)
+**Verdict: READY FOR OWNER** (on 608b6e1). B1, B2, B3 and R1 are fixed.
+- B1: spec 21's offline void/reverse test, unchanged, passes. B2: receipt RCP of a part-paid month checked at 360px (total, paid earlier, paid now). B3: losing tab shows only "Reload" (spec 21). R1: "Total of the classes below" seen as `accountant-main`.
+- Spec 21: 12 passed. Full suites, state checks and failed runs: see "## QA" in `m4-fees-pdf.md`.
+- **Still open, older than this slice (fss-backend, low):** W2, a stale role page can put a removed right back.
+- **Try:** same start-up as in `m4-fees-pdf.md`. `accountant` se student page par discount maangein, phir `admin` se `/admin/fees/discounts` par approve karein, phir challan banayein.
