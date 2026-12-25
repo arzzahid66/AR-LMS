@@ -1676,8 +1676,15 @@
             "type": "string"
           },
           "reason": {
-            "title": "Reason",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           },
           "requested_at": {
             "format": "date-time",
@@ -3166,6 +3173,46 @@
         "title": "ImportInfo",
         "type": "object"
       },
+      "ImportPlanUsage": {
+        "properties": {
+          "active_students": {
+            "title": "Active Students",
+            "type": "integer"
+          },
+          "after_import": {
+            "title": "After Import",
+            "type": "integer"
+          },
+          "cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap"
+          },
+          "reached": {
+            "title": "Reached",
+            "type": "boolean"
+          },
+          "will_exceed": {
+            "title": "Will Exceed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cap",
+          "active_students",
+          "reached",
+          "after_import",
+          "will_exceed"
+        ],
+        "title": "ImportPlanUsage",
+        "type": "object"
+      },
       "ImportReport": {
         "properties": {
           "branch_id": {
@@ -3211,6 +3258,16 @@
             "default": false,
             "title": "Other Branch Matches Limited",
             "type": "boolean"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportPlanUsage"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "row_count": {
             "title": "Row Count",
@@ -4188,6 +4245,37 @@
           "reverses_payment_id"
         ],
         "title": "PaymentLine",
+        "type": "object"
+      },
+      "PlanUsage": {
+        "description": "The plan's student limit against the school's active students. A warning only: nothing\nis ever refused because of it (RULES R11.1).",
+        "properties": {
+          "active_students": {
+            "title": "Active Students",
+            "type": "integer"
+          },
+          "cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap"
+          },
+          "reached": {
+            "title": "Reached",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cap",
+          "active_students",
+          "reached"
+        ],
+        "title": "PlanUsage",
         "type": "object"
       },
       "PlannedStudent": {
@@ -8529,6 +8617,7 @@
     },
     "/api/v1/attendance/staff/report": {
       "get": {
+        "description": "`only_absent_late` keeps the people with at least one A or L in the month; their days\nand totals stay complete.",
         "operationId": "getStaffAttendanceReport",
         "parameters": [
           {
@@ -8556,6 +8645,16 @@
                 }
               ],
               "title": "Month"
+            }
+          },
+          {
+            "in": "query",
+            "name": "only_absent_late",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Only Absent Late",
+              "type": "boolean"
             }
           }
         ],
@@ -8657,6 +8756,16 @@
                 }
               ],
               "title": "Month"
+            }
+          },
+          {
+            "in": "query",
+            "name": "only_absent_late",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Only Absent Late",
+              "type": "boolean"
             }
           }
         ],
@@ -15153,6 +15262,68 @@
         "tags": [
           "students: people",
           "students: import"
+        ]
+      }
+    },
+    "/api/v1/students/plan-usage": {
+      "get": {
+        "description": "For the office's \"your plan covers N students\" notice. School-wide numbers.",
+        "operationId": "getStudentPlanUsage",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanUsage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied or module off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found (also outside your branches)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict (duplicate or in use)"
+          }
+        },
+        "summary": "Get Plan Usage",
+        "tags": [
+          "students: people"
         ]
       }
     },

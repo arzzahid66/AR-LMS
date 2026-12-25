@@ -7,6 +7,7 @@ import { ActionButton } from "@/components/school/action-button";
 import { Pill } from "@/components/school/bits";
 import { Joined } from "@/components/students/bits";
 import { Figure, ImportSummary } from "@/components/students/import-bits";
+import { PlanNotice } from "@/components/students/plan-notice";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { formatCount, formatDateTime } from "@/lib/format";
@@ -235,6 +236,7 @@ export function ImportCheck({ initial }: { initial: Report }) {
         <p className="text-sm font-medium" aria-live="polite">
           {t("imp.total.willImport", { count: formatCount(totals.to_import), undecided: formatCount(totals.undecided), skipped: formatCount(totals.skipped) })}
         </p>
+        <PlanNotice usage={report.plan} />
         {report.hiddenLimited ? <p className="rounded-md bg-warning px-3 py-2 text-sm text-warning-foreground">{t("imp.hiddenLimited")}</p> : null}
         {totals.errors > 0 ? (
           <>

@@ -14,7 +14,7 @@ import { hhmm } from "@/lib/staff-attendance/sheet";
 import { cn } from "@/lib/utils";
 
 /** API mode: one person's month, day by day. */
-export async function StaffMemberPage({ staffId, month, branchId }: { staffId: string; month?: string; branchId?: string }) {
+export async function StaffMemberPage({ staffId, month, branchId, only }: { staffId: string; month?: string; branchId?: string; only?: boolean }) {
   const t = getT();
   const { allowed } = await staffAccess("/admin/attendance/staff");
   if (!allowed) return <NoAccess />;
@@ -28,7 +28,7 @@ export async function StaffMemberPage({ staffId, month, branchId }: { staffId: s
   );
   // The branch the report was on, so "back" returns to it.
   const from = branchId && UUID_RE.test(branchId) ? branchId : undefined;
-  const query = new URLSearchParams({ ...(from ? { branch_id: from } : {}), ...(isoMonth(month) ? { month: month! } : {}) });
+  const query = new URLSearchParams({ ...(from ? { branch_id: from } : {}), ...(isoMonth(month) ? { month: month! } : {}), ...(only ? { only_absent_late: "true" } : {}) });
   const back = { href: `/admin/attendance/staff/report?${query}`, label: t("sta.backReport") };
   if (r.kind !== "ok") return <AttendanceProblem result={r} back={back} />;
   const m = r.data;
@@ -46,6 +46,7 @@ export async function StaffMemberPage({ staffId, month, branchId }: { staffId: s
       />
       <form key={m.month} className="flex items-end gap-2">
         {from ? <input type="hidden" name="branch_id" value={from} /> : null}
+        {only ? <input type="hidden" name="only_absent_late" value="true" /> : null}
         <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm font-medium md:max-w-56">
           {t("rc.report.month")}
           <input type="month" name="month" defaultValue={m.month} max={m.today.slice(0, 7)} required className={fieldClass} />

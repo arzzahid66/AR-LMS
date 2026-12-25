@@ -1,7 +1,9 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { FeeCheckBadge } from "@/components/platform/fee-check-badge";
 import { BrandingForm, ModuleSwitches, PlanForm, StatusForm } from "@/components/platform/school-controls";
 import { StatusBadge } from "@/components/platform/status-badge";
+import { StudentsCount } from "@/components/platform/students-count";
 import { PlatformUnavailable } from "@/components/platform/unavailable";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { formatCount, formatDate, formatDateTime } from "@/lib/format";
@@ -88,6 +90,7 @@ function Body({ school, plans }: { school: SchoolDetail; plans: PlatformPlan[] }
           <CardTitle>{t("school.usage")}</CardTitle>
           <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
             <Stat label={t("schools.col.branches")} value={formatCount(school.branches_count)} />
+            <Stat label={t("platform.col.students")} value={<StudentsCount school={school} />} />
             <Stat label={t("platform.col.users")} value={formatCount(school.users_count)} />
             <Stat label={t("platform.col.lastLogin")} value={school.last_login_at ? formatDateTime(school.last_login_at) : t("platform.neverLoggedIn")} />
             <Stat label={t("platform.created")} value={formatDateTime(school.created_at)} />
@@ -133,7 +136,7 @@ function Body({ school, plans }: { school: SchoolDetail; plans: PlatformPlan[] }
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div>
       <dt className="text-muted-foreground">{label}</dt>

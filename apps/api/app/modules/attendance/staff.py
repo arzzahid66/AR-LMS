@@ -464,10 +464,16 @@ async def get_staff_report(
     access: Annotated[Access, guard(VIEW)],
     branch_id: UUID,
     month: Month = None,
+    only_absent_late: bool = False,
 ) -> StaffReport:
+    """`only_absent_late` keeps the people with at least one A or L in the month; their days
+    and totals stay complete."""
     await _branch(db, access, VIEW, branch_id)
     today = await _today(db)
-    return await _report(db, branch_id, *_month(month, today), today)
+    report = await _report(db, branch_id, *_month(month, today), today)
+    if only_absent_late:
+        report.staff = [s for s in report.staff if s.totals.A or s.totals.L]
+    return report
 
 
 @router.get("/report.csv", operation_id="downloadStaffAttendanceReport", response_class=CsvResponse)
@@ -476,8 +482,9 @@ async def download_staff_report(
     access: Annotated[Access, guard(VIEW)],
     branch_id: UUID,
     month: Month = None,
+    only_absent_late: bool = False,
 ) -> CsvResponse:
-    report = await get_staff_report(db, access, branch_id, month)
+    report = await get_staff_report(db, access, branch_id, month, only_absent_late)
     header = (
         "Employee no,Name,Designation,Staff status,Present,Absent,Late,Leave,Half day,Unmarked,"
         "Late minutes,Days marked by self,Marked by"

@@ -187,14 +187,11 @@ export async function setSchoolModule(schoolId: string, moduleKey: string, enabl
   await requirePlatformHost();
   const id = asId(schoolId);
   if (!id || !(MODULE_KEYS as readonly string[]).includes(moduleKey)) return getT()("platform.err.generic");
-  // Keep the module's current limits: the override replaces them.
-  const current = await pcall((c) => c.GET("/platform/v1/schools/{tenant_id}", { params: { path: { tenant_id: id } }, signal: signal() }));
-  if (current.kind !== "ok") return failure(current).error ?? getT()("platform.err.generic");
-  const limits = current.data.modules.find((m) => m.module_key === moduleKey)?.limits ?? {};
+  // `limits` is left out on purpose: the API then keeps the stored ones.
   const r = await pcall((c) =>
     c.PUT("/platform/v1/schools/{tenant_id}/modules/{module_key}", {
       params: { path: { tenant_id: id, module_key: moduleKey } },
-      body: { enabled, limits },
+      body: { enabled },
       signal: signal(),
     }),
   );

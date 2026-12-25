@@ -22,6 +22,12 @@ class Module:
     router: APIRouter
 
 
+def students_cap(value: object) -> int | None:
+    """The `students_cap` limit of the students module. Limits are free-form JSON: anything
+    but a whole number from 0 up means no limit."""
+    return value if type(value) is int and value >= 0 else None
+
+
 ModuleGuard = Callable[[CurrentTenantDB], Awaitable[None]]
 
 

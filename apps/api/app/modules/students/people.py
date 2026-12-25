@@ -19,9 +19,11 @@ from app.core.rbac import Access, branch_in_scope, guard, not_found
 from app.core.tenancy import CurrentTenantDB
 from app.modules.students.common import (
     DENIED_RESP,
+    PlanUsage,
     conflicts,
     current_session_id,
     free_number,
+    plan_usage,
     require_branch,
     scope_ids,
     update_row,
@@ -286,6 +288,14 @@ async def list_students(
         page=page,
         page_size=page_size,
     )
+
+
+@router.get("/plan-usage", operation_id="getStudentPlanUsage")
+async def get_plan_usage(
+    db: CurrentTenantDB, access: Annotated[Access, guard(MANAGE)]
+) -> PlanUsage:
+    """For the office's "your plan covers N students" notice. School-wide numbers."""
+    return await plan_usage(db)
 
 
 def _mask_tail(value: str | None, keep: int) -> str | None:

@@ -478,10 +478,16 @@
             "type": "boolean"
           },
           "limits": {
-            "additionalProperties": true,
-            "default": {},
-            "title": "Limits",
-            "type": "object"
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limits"
           }
         },
         "required": [
@@ -895,6 +901,10 @@
             "title": "Name",
             "type": "string"
           },
+          "over_cap": {
+            "title": "Over Cap",
+            "type": "boolean"
+          },
           "primary_host": {
             "anyOf": [
               {
@@ -918,6 +928,21 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "students_cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Students Cap"
+          },
+          "students_count": {
+            "title": "Students Count",
+            "type": "integer"
           },
           "subscription": {
             "anyOf": [
@@ -949,6 +974,9 @@
           "users_count",
           "last_login_at",
           "fee_check",
+          "students_count",
+          "students_cap",
+          "over_cap",
           "timezone",
           "domains",
           "branding",
@@ -1080,6 +1108,10 @@
             "title": "Name",
             "type": "string"
           },
+          "over_cap": {
+            "title": "Over Cap",
+            "type": "boolean"
+          },
           "primary_host": {
             "anyOf": [
               {
@@ -1104,6 +1136,21 @@
             "title": "Status",
             "type": "string"
           },
+          "students_cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Students Cap"
+          },
+          "students_count": {
+            "title": "Students Count",
+            "type": "integer"
+          },
           "users_count": {
             "title": "Users Count",
             "type": "integer"
@@ -1119,7 +1166,10 @@
           "branches_count",
           "users_count",
           "last_login_at",
-          "fee_check"
+          "fee_check",
+          "students_count",
+          "students_cap",
+          "over_cap"
         ],
         "title": "SchoolSummary",
         "type": "object"
@@ -2580,7 +2630,7 @@
     },
     "/platform/v1/schools/{tenant_id}/modules/{module_key}": {
       "put": {
-        "description": "Per-school override on top of the plan: switch one module on/off and set its limits.",
+        "description": "Per-school override on top of the plan: switch one module on/off and set its limits.\nSwitching without `limits` keeps them.",
         "operationId": "setSchoolModule",
         "parameters": [
           {

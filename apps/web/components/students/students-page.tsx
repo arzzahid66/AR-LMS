@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { LoadProblem, NoAccess, PageHeader, RowLink } from "@/components/school/bits";
 import { Avatar, Joined, StatusPill, fullName } from "@/components/students/bits";
+import { PlanNotice } from "@/components/students/plan-notice";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { fieldClass } from "@/components/ui/field";
@@ -8,6 +9,7 @@ import { getT } from "@/lib/i18n";
 import { settingsUser } from "@/lib/school/access";
 import { scall, signal } from "@/lib/school/api";
 import { can } from "@/lib/school/permissions";
+import { loadPlanUsage } from "@/lib/students/plan-usage";
 
 type Params = { q?: string; class_id?: string; section_id?: string; status?: string; page?: string };
 const STATUSES = ["active", "inactive", "alumni"] as const;
@@ -21,7 +23,8 @@ export async function ApiStudentsPage({ params }: { params: Params }) {
   const q = (params.q ?? "").trim().slice(0, 100);
   const status = STATUSES.find((s) => s === params.status) ?? "";
   const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
-  const [list, classes] = await Promise.all([
+  const manage = can(me.permissions, "students.manage");
+  const [list, classes, usage] = await Promise.all([
     scall((c) =>
       c.GET("/api/v1/students", {
         params: { query: { q: q || undefined, class_id: params.class_id || undefined, section_id: params.section_id || undefined, status: status || undefined, page, page_size: PAGE_SIZE } },
@@ -30,6 +33,7 @@ export async function ApiStudentsPage({ params }: { params: Params }) {
       }),
     ),
     can(me.permissions, "academics.view") ? scall((c) => c.GET("/api/v1/students/classes", { cache: "no-store", signal: signal() })) : null,
+    manage ? loadPlanUsage() : null,
   ]);
   if (list.kind !== "ok") return <LoadProblem result={list} />;
   const { items, total } = list.data;
@@ -50,7 +54,7 @@ export async function ApiStudentsPage({ params }: { params: Params }) {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <PageHeader title={t("acd.students.title")} description={t("acd.students.desc")} />
-        {can(me.permissions, "students.manage") ? (
+        {manage ? (
           <div className="flex flex-wrap gap-2">
             <Link href="/admin/students/new" className={buttonVariants()}>
               {t("acd.students.add")}
@@ -61,6 +65,8 @@ export async function ApiStudentsPage({ params }: { params: Params }) {
           </div>
         ) : null}
       </div>
+
+      <PlanNotice usage={usage} />
 
       <form role="search" className="grid grid-cols-2 items-end gap-3 md:grid-cols-[2fr_1fr_1fr_1fr_auto]">
         <label className="col-span-2 flex flex-col gap-1 text-sm font-medium md:col-span-1">

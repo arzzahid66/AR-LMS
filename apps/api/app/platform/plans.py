@@ -48,7 +48,7 @@ class AssignPlan(BaseModel):
 
 class ModuleOverride(BaseModel):
     enabled: bool
-    limits: dict[str, object] = {}
+    limits: dict[str, object] | None = None  # left out: keep the current ones; {} removes them
 
 
 class ModuleState(BaseModel):
@@ -198,17 +198,26 @@ async def apply_plan(db: PlatformDB, tenant_id: UUID, plan_id: UUID) -> str:
 
 
 async def _upsert_module(
-    db: PlatformDB, tenant_id: UUID, key: str, enabled: bool, limits: dict[str, object]
+    db: PlatformDB, tenant_id: UUID, key: str, enabled: bool, limits: dict[str, object] | None
 ) -> None:
+    """`limits` None keeps the stored limits (read in the same statement, so none get lost)."""
     await db.session.execute(
         text(
             "INSERT INTO tenant_modules (tenant_id, module_key, enabled, limits, enabled_by,"
-            " enabled_at) VALUES (:t, :k, :e, CAST(:l AS jsonb), :by, now())"
+            " enabled_at) VALUES (:t, :k, :e,"
+            " COALESCE(CAST(:l AS jsonb), '{}'::jsonb), :by, now())"
             " ON CONFLICT (tenant_id, module_key) DO UPDATE SET enabled = EXCLUDED.enabled,"
-            " limits = EXCLUDED.limits, enabled_by = EXCLUDED.enabled_by,"
+            " limits = COALESCE(CAST(:l AS jsonb), tenant_modules.limits),"
+            " enabled_by = EXCLUDED.enabled_by,"
             " enabled_at = EXCLUDED.enabled_at"
         ),
-        {"t": tenant_id, "k": key, "e": enabled, "l": json.dumps(limits), "by": db.admin_id},
+        {
+            "t": tenant_id,
+            "k": key,
+            "e": enabled,
+            "l": None if limits is None else json.dumps(limits),
+            "by": db.admin_id,
+        },
     )
 
 
@@ -244,17 +253,20 @@ async def _modules(db: PlatformDB, tenant_id: UUID) -> list[ModuleState]:
 async def set_school_module(
     tenant_id: UUID, module_key: str, body: ModuleOverride, db: CurrentPlatformDB
 ) -> list[ModuleState]:
-    """Per-school override on top of the plan: switch one module on/off and set its limits."""
+    """Per-school override on top of the plan: switch one module on/off and set its limits.
+    Switching without `limits` keeps them."""
     check_module_keys([module_key])
     tenant = await tenant_row(db.session, tenant_id)
     await db.scope(tenant_id)
     before = next((m for m in await _modules(db, tenant_id) if m.module_key == module_key), None)
     await _upsert_module(db, tenant_id, module_key, body.enabled, body.limits)
+    modules = await _modules(db, tenant_id)
+    after = next(m for m in modules if m.module_key == module_key)
     await db.audit(
         "school.module",
         tenant_id=tenant_id,
         target=f"{tenant['slug']}:{module_key}",
         before=before.model_dump() if before else None,
-        after={"module_key": module_key, "enabled": body.enabled, "limits": body.limits},
+        after=after.model_dump(),
     )
-    return await _modules(db, tenant_id)
+    return modules

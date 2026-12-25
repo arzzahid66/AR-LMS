@@ -181,7 +181,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Staff Report */
+        /**
+         * Get Staff Report
+         * @description `only_absent_late` keeps the people with at least one A or L in the month; their days
+         *     and totals stay complete.
+         */
         get: operations["getStaffAttendanceReport"];
         put?: never;
         post?: never;
@@ -1325,6 +1329,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/students/plan-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Plan Usage
+         * @description For the office's "your plan covers N students" notice. School-wide numbers.
+         */
+        get: operations["getStudentPlanUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/students/sections": {
         parameters: {
             query?: never;
@@ -2456,7 +2480,7 @@ export interface components {
             /** Last Period */
             last_period: string;
             /** Reason */
-            reason: string;
+            reason: string | null;
             /**
              * Requested At
              * Format: date-time
@@ -2997,6 +3021,19 @@ export interface components {
             status: "checked" | "imported" | "discarded" | "expired";
             summary: components["schemas"]["Summary"] | null;
         };
+        /** ImportPlanUsage */
+        ImportPlanUsage: {
+            /** Active Students */
+            active_students: number;
+            /** After Import */
+            after_import: number;
+            /** Cap */
+            cap: number | null;
+            /** Reached */
+            reached: boolean;
+            /** Will Exceed */
+            will_exceed: boolean;
+        };
         /** ImportReport */
         ImportReport: {
             /**
@@ -3023,6 +3060,7 @@ export interface components {
              * @default false
              */
             other_branch_matches_limited: boolean;
+            plan?: components["schemas"]["ImportPlanUsage"] | null;
             /** Row Count */
             row_count: number;
             /** Rows */
@@ -3422,6 +3460,19 @@ export interface components {
             received_at: string;
             /** Reverses Payment Id */
             reverses_payment_id: string | null;
+        };
+        /**
+         * PlanUsage
+         * @description The plan's student limit against the school's active students. A warning only: nothing
+         *     is ever refused because of it (RULES R11.1).
+         */
+        PlanUsage: {
+            /** Active Students */
+            active_students: number;
+            /** Cap */
+            cap: number | null;
+            /** Reached */
+            reached: boolean;
         };
         /** PlannedStudent */
         PlannedStudent: {
@@ -5213,6 +5264,7 @@ export interface operations {
             query: {
                 branch_id: string;
                 month?: string | null;
+                only_absent_late?: boolean;
             };
             header?: never;
             path?: never;
@@ -5281,6 +5333,7 @@ export interface operations {
             query: {
                 branch_id: string;
                 month?: string | null;
+                only_absent_late?: boolean;
             };
             header?: never;
             path?: never;
@@ -10163,6 +10216,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getStudentPlanUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanUsage"];
+                };
+            };
+            /** @description Missing, invalid or other-school access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied or module off */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found (also outside your branches) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (duplicate or in use) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
