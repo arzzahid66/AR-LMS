@@ -83,6 +83,14 @@ async def set_audit_reason(session: AsyncSession, reason: str) -> None:
     await session.execute(text("SELECT set_config('app.reason', :r, true)"), {"r": reason})
 
 
+async def set_lock_wait(session: AsyncSession, value: str) -> str:
+    """How long the next statements of THIS transaction wait for a lock ('2500ms'; '0' = for
+    ever). Returns the value to put back."""
+    before = (await session.execute(text("SELECT current_setting('lock_timeout')"))).scalar_one()
+    await session.execute(text("SELECT set_config('lock_timeout', :v, true)"), {"v": value})
+    return str(before)
+
+
 async def set_job_context(conn: AsyncConnection, tenant_id: UUID) -> None:
     """Context of one background-job transaction for one school (fss_app, RLS applies)."""
     await conn.execute(

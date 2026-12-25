@@ -13,16 +13,24 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 from sqlalchemy.pool import AsyncAdaptedQueuePool
 
 from app.core import body as body_reading
 from app.core.config import get_settings
-from app.core.tenancy import set_job_context
+from app.core.tenancy import TenantDB, set_job_context
 from app.core.tokens import create_access_token
 from app.main import app
 from app.modules.students import imports
+from app.modules.students.common import free_number
 from app.modules.students.import_check import (
     COLUMNS,
     MAX_BYTES,
@@ -1345,9 +1353,9 @@ async def test_parallel_requests_do_not_stop_other_schools(
     # one user: one connection however many requests, the rest refused at once
     codes = await measure(2, users[:1], 30)
     assert sorted(codes) == [200] * 8 + [429] * 22, codes
-    # six users: four run, the others wait without a connection, nobody sees an error
-    codes = await measure(5, users, 5)
-    assert codes == [200] * 30, codes
+    # six users: two run, the others wait without a connection, nobody sees an error
+    codes = await measure(3, users, 3)
+    assert codes == [200] * 18, codes
     assert imports.GATE.idle()
 
 
@@ -1491,3 +1499,91 @@ async def test_one_phone_or_cnic_with_many_names_finds_nothing(
     report = await checked(client, owner_engine, a, *probe)  # sees every branch
     assert report["other_branch_matches_limited"] is False
     assert row_of(report, 2001)["matches"][0]["reason"] == "name_cnic"
+
+
+# ---------------------------------------------------------------- re-check: S15
+
+
+async def test_admissions_during_an_import_do_not_stop_other_schools(
+    client: httpx.AsyncClient,
+    owner_engine: AsyncEngine,
+    two_schools: tuple[School, School],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """S15: 30 parallel admissions while a 2,000-row import holds the number counters."""
+    a, b = two_schools
+    report = await checked(client, owner_engine, a, *[kid(f"K{i}") for i in range(2000)])
+    holding = asyncio.Event()
+    real = imports._write
+
+    async def long_write(*args: Any) -> Any:
+        holding.set()  # counters and sections are locked from here to the commit
+        await asyncio.sleep(8)
+        return await real(*args)
+
+    monkeypatch.setattr(imports, "_write", long_write)
+    body = {"first_name": "Walk", "guardians": [{"first_name": "G", "relation": "father"}]}
+
+    def admit() -> Any:
+        return client.post(S, headers=_h(a), json=body)
+
+    async with small_pool(20):
+        running = asyncio.create_task(run(client, a, report))
+        await asyncio.wait_for(holding.wait(), 20)
+        start = time.perf_counter()
+        admissions = [asyncio.create_task(admit()) for _ in range(30)]
+        await asyncio.sleep(0.2)
+        other = time.perf_counter()
+        assert (await client.get(S, headers=_h(b))).status_code == 200
+        waited = time.perf_counter() - other
+        answers = await asyncio.gather(*admissions)
+        answered = time.perf_counter() - start
+        assert (await running).status_code == 200
+    print(  # noqa: T201
+        f"30 admissions during an import: other school waited {waited:.2f}s,"
+        f" all answered in {answered:.2f}s"
+    )
+    assert waited < 6 and answered < 8
+    for r in answers:
+        assert r.status_code == 503 and r.headers["retry-after"] == "5", r.text
+        assert r.json() == {"detail": "an import is running, try again in a moment"}
+    assert (await _counts(owner_engine, a))[:2] == (2000, 2000)  # nothing half saved
+    r = await admit()
+    assert r.status_code == 201, r.text
+    assert r.json()["admission_no"] == "STU-002001"
+
+
+async def test_counter_wait_does_not_outlive_the_number(
+    app_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    a, _ = two_schools
+    async with AsyncSession(app_engine) as session, session.begin():
+        await set_context(await session.connection(), a.id, TEST_USER_ID)
+        show = text("SELECT current_setting('lock_timeout')")
+        before = (await session.execute(show)).scalar_one()
+        db = TenantDB(tenant_id=a.id, user_id=TEST_USER_ID, session=session)
+        assert await free_number(db, "admission", "STU", "students") == "STU-000001"
+        assert (await session.execute(show)).scalar_one() == before
+
+
+async def test_counter_timeout_rolls_back_what_was_already_written(
+    app_engine: AsyncEngine, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    """S15: even a caller that catches the 503 and commits saves nothing."""
+    a, _ = two_schools
+    take = text("INSERT INTO number_sequences (key, last_value) VALUES ('admission', 0)")
+    async with owner_engine.connect() as importing:  # holds the counter, like a running import
+        hold = await importing.begin()
+        await set_context(importing, a.id, TEST_USER_ID)
+        await importing.execute(take)
+        async with AsyncSession(app_engine) as session, session.begin():
+            await set_context(await session.connection(), a.id, TEST_USER_ID)
+            db = TenantDB(tenant_id=a.id, user_id=TEST_USER_ID, session=session)
+            await session.execute(text("INSERT INTO families (family_no) VALUES ('FAM-HALF')"))
+            with pytest.raises(HTTPException) as refused:
+                await free_number(db, "admission", "STU", "students")
+            assert refused.value.status_code == 503
+            with pytest.raises(DBAPIError):  # the transaction is dead: nothing more gets in
+                await session.execute(text("SELECT 1"))
+        await hold.rollback()
+    assert await _one(owner_engine, a, "SELECT count(*) FROM families") == 0

@@ -179,3 +179,20 @@ Screens: `docs/handoffs/screens/m2-import/`
 **For frontend** (client files unchanged):
 - 429 "too many import requests at once: wait for the others to finish" and 503 "the import is busy: try again in a moment", both `Retry-After: 5`, on the gated routes. 429 on upload is also the upload limit: tell them apart by the text. 503 is safe to retry; run is idempotent.
 - A request may now wait up to 30 s: the web's call timeout for import routes should be longer than that.
+
+## Security (third check, 5cb9d9f)
+**Verdict: PASS** (no critical/high left). S12, S6b and S13 closed; S14-S15 are new follow-ups for fss-backend. Private DB in fss-qa-testdb2 behind a throwaway PgBouncer (pool 20), real uvicorn, busy PC: another school's student list took 0.2-0.4 s (first run 0.7-1.5 s) with nothing else running. All `[R]` unless marked `[C]`.
+- **S12 closed.** 30 parallel GET or PUT by one user = 8 answered, 22 x 429; the other school waited 4.4 s / 2.3 s in the loaded first run (was 15 / 27 s). Calmer run: 0.7 s typical with one user, 2.1-2.7 s with six (`/health` 0.15 s): what is left is CPU, not connections.
+- **Gate:** 40 clients that hung up while queued or running, a token that expired in the queue (401 after its turn), 503s and bad files: all turns came back. The key comes from the verified token (school + user), so nobody takes a turn unsigned or for another user; school A's token on school B = 401. An unlinked or disabled user's valid token gets a turn, but only until the first DB check [C].
+- **Memory:** 80 uploads of 1.9 MB by ten users: API 92 -> 152 MB. One user holds at most 8 x 2 MB.
+- **S6b closed:** a phone or CNIC with 2,000 names finds nothing, also with the phone written 7 ways and the CNIC with or without dashes. Up to 5 names per value are still answered (300 a day per phone and user at the full limit): accepted. **S13 closed** on both APIs, declared and chunked.
+- **S15 medium: one import plus ordinary admissions still stops other schools** (`common.free_numbers`). `run` holds the school's number counters for the whole import, and admissions wait for them with a DB connection each. 30 parallel admissions during a 2,000-row import: another school waited **15.5 s** (30 admissions alone: 0.8 s). It ends with the import and needs about 20 at once, so not high. Fix before the pilot: `SET LOCAL lock_timeout` of 2-3 s in the form paths (not in `run`), answered as 503 "an import is running, try again in a moment".
+- **S14 low: `Gate(running=4)` gains nothing.** The checks share one Python lock: with 2 the 24 requests took as long (19-25 s against 18-22 s) and the other school's list halved (1.1-1.3 s). Set 2.
+- **Busy users delaying another school's import: low, accepted.** First come, first served, one turn per user; 30 users at once delayed a foreign import request by 26 s, over 30 s = 503, safe to retry. At deploy: API processes x turns must stay well under the DB pool.
+**Runs:** import + body limit tests through PgBouncer: 32 passed, 0 failed (2 load tests left out, replaced by mine). Fee reports still queue for threads while connected (`off_loop`) [C]: not measured, worth its own check.
+
+## Backend (S14, S15)
+- S15: the student, staff and family forms wait 2.5 s for a number counter, then 503 "an import is running, try again in a moment" (`Retry-After: 5`); nothing is saved. `tenancy.set_lock_wait` sets it for this transaction only and puts it back. 30 admissions during a 2,000-row import: another school waited 3.1-3.8 s (was 15.5 s; test through a pool of 20, no PgBouncer). S14: `Gate(running=2)`.
+- Challan and receipt numbers are other counter rows (`challan`, `receipt`): an import does not block them.
+- Still waits, holding a connection: the import's `FOR UPDATE` on the branch's sections. It blocks enrolments there (form with typed admission no and existing family, or moving a student) and other inserts pointing at those sections (attendance marking). Not changed.
+- Import, students, staff, guards and isolation tests: 92 passed, 0 failed (private DB in testdb2); ruff, format, mypy clean.

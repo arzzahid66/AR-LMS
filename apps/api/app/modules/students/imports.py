@@ -95,7 +95,8 @@ def _body_limit(endpoint: str) -> int:
     return MAX_BYTES if endpoint == "upload_import" else JSON_BYTES
 
 
-# every route that checks or locks an import: one at a time per user, 4 per process
+# every route that checks or locks an import: one at a time per user, 2 per process (the checks
+# share Python's lock, so more would only slow everybody else)
 GATE = Gate()
 HEAVY = frozenset(
     {

@@ -31,7 +31,7 @@ class _State:
 
 
 class Gate:
-    def __init__(self, running: int = 4, per_user: int = 8, wait: float = 30) -> None:
+    def __init__(self, running: int = 2, per_user: int = 8, wait: float = 30) -> None:
         self.running, self.per_user, self.wait = running, per_user, wait
         # asyncio primitives belong to one event loop (tests run many)
         self._states: WeakKeyDictionary[asyncio.AbstractEventLoop, _State] = WeakKeyDictionary()
