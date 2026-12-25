@@ -74,7 +74,8 @@ class Discount(BaseModel):
     value: int | None
     first_period: str
     last_period: str
-    reason: str
+    # the three reasons are None without fees.waive or fees.approve in the student's branch
+    reason: str | None
     status: DiscountStatus
     requested_by_name: str
     requested_at: datetime
@@ -184,6 +185,13 @@ _LIST = (
 )
 
 
+def _hide_reasons(access: Access, branch_id: UUID, row: dict[str, Any]) -> dict[str, Any]:
+    """Why a family gets a discount is private (RULES R11.2): everyone else sees the amount."""
+    if not any(branch_in_scope(access, key, branch_id) for key in (WAIVE, APPROVE)):
+        row.update(reason=None, decision_reason=None, end_reason=None)
+    return row
+
+
 async def _find(
     db: CurrentTenantDB,
     access: Access,
@@ -198,7 +206,7 @@ async def _find(
     rows = (await db.session.execute(text(_LIST), params)).all()
     items = [
         Discount(
-            **r._asdict(),
+            **_hide_reasons(access, r.branch_id, r._asdict()),
             is_own=r.requested_by == access.user_id,
             can_decide=r.status == "pending"
             and r.requested_by != access.user_id

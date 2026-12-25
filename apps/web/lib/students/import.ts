@@ -82,6 +82,8 @@ export type Report = {
   summary: S["Summary"] | null;
   /** Some possible matches in branches the user may not see were left out (very common names). */
   hiddenLimited: boolean;
+  /** The plan limit, while the file is open. */
+  plan: S["ImportPlanUsage"] | null;
   rows: Row[];
 };
 
@@ -94,6 +96,7 @@ export function compactReport(r: S["ImportReport"]): Report {
     totals: r.totals,
     summary: r.summary,
     hiddenLimited: r.other_branch_matches_limited,
+    plan: r.plan ?? null,
     rows: r.rows.map((row) => {
       const v = (column: string) => row.values[column] ?? "";
       return {

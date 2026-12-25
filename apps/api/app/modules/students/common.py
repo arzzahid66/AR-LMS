@@ -7,12 +7,14 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
+from pydantic import BaseModel
 from sqlalchemy import column as sa_column
 from sqlalchemy import table as sa_table
 from sqlalchemy import text, update
 from sqlalchemy.exc import IntegrityError
 
 from app.core.locks import LOCK_WAIT, lock_timeout_as_503
+from app.core.modules import students_cap
 from app.core.rbac import Access, branch_in_scope, not_found
 from app.core.schemas import ApiError
 from app.core.tenancy import CurrentTenantDB, set_lock_wait
@@ -138,3 +140,30 @@ def conflicts(
             if fragment in detail:
                 raise HTTPException(status_code=409, detail=message) from exc
         raise HTTPException(status_code=409, detail=default) from exc
+
+
+class PlanUsage(BaseModel):
+    """The plan's student limit against the school's active students. A warning only: nothing
+    is ever refused because of it (RULES R11.1)."""
+
+    cap: int | None  # None = the plan sets no limit
+    active_students: int  # the whole school, every branch
+    reached: bool  # at or above the cap
+
+
+async def plan_usage(db: CurrentTenantDB) -> PlanUsage:
+    """The limit in force is the one on the school's `students` module: the plan's, or the
+    per-school override that replaced it."""
+    row = (
+        await db.session.execute(
+            text(
+                "SELECT (SELECT limits -> 'students_cap' FROM tenant_modules"
+                "  WHERE module_key = 'students') AS cap,"
+                " (SELECT count(*) FROM students WHERE status = 'active') AS active"
+            )
+        )
+    ).one()
+    cap = students_cap(row.cap)
+    return PlanUsage(
+        cap=cap, active_students=row.active, reached=cap is not None and row.active >= cap
+    )

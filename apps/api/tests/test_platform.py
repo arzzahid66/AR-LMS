@@ -790,3 +790,76 @@ async def test_failed_logins_and_lockout_are_audited(
     assert actions.count("admin.login_failed") == 5
     assert actions.count("admin.locked") == 1
     assert all("wrong-wrong" not in str(tuple(r)) for r in rows)
+
+
+async def test_console_counts_and_switching_a_module_keeps_the_cap(
+    client: httpx.AsyncClient,
+    owner_engine: AsyncEngine,
+    platform: httpx.AsyncClient,
+    admin: Admin,
+) -> None:
+    h = await sign_in(platform, admin)
+    created = (await create_school(platform, admin, h))["school"]
+    assert (created["students_count"], created["students_cap"], created["over_cap"]) == (
+        0,
+        None,
+        False,
+    )
+    sid = created["id"]
+    one = f"{P}/schools/{sid}"
+    module = f"{one}/modules/students"
+
+    async def put(**payload: object) -> Any:
+        r = await platform.put(module, headers=h, json=payload)
+        assert r.status_code == 200, r.text
+        return next(m for m in r.json() if m["module_key"] == "students")
+
+    async def state() -> tuple[Any, ...]:
+        detail = (await platform.get(one, headers=h)).json()
+        listed = await platform.get(f"{P}/schools", headers=h, params={"q": created["slug"]})
+        [row] = listed.json()["items"]
+        got = (detail["students_count"], detail["students_cap"], detail["over_cap"])
+        assert got == (row["students_count"], row["students_cap"], row["over_cap"])
+        return got
+
+    await put(enabled=True, limits={"students_cap": 2})
+    async with owner_engine.begin() as conn:
+        await set_context(conn, UUID(sid), TEST_USER_ID)
+        branch = (await conn.execute(text("SELECT id FROM branches"))).scalar_one()
+        family = (
+            await conn.execute(text("INSERT INTO families (family_no) VALUES ('F1') RETURNING id"))
+        ).scalar_one()
+        for no, status in (("1", "active"), ("2", "active"), ("3", "alumni")):
+            await conn.execute(
+                text(
+                    "INSERT INTO students (branch_id, admission_no, family_id, first_name, status)"
+                    " VALUES (:b, :n, :f, 'Kid', :s)"
+                ),
+                {"b": branch, "n": no, "f": family, "s": status},
+            )
+    assert await state() == (2, 2, False)  # at the cap is not over it
+    await put(enabled=True, limits={"students_cap": 1})
+    assert await state() == (2, 1, True)
+
+    for enabled in (False, True):  # the switch alone never drops the limit
+        assert (await put(enabled=enabled))["limits"] == {"students_cap": 1}
+    assert await state() == (2, 1, True)
+    assert (await put(enabled=True, limits={}))["limits"] == {}
+    assert await state() == (2, None, False)
+
+
+async def test_platform_role_sees_only_school_and_status_of_students(
+    platform_engine: AsyncEngine,
+) -> None:
+    async with platform_engine.connect() as conn:
+        await conn.execute(text("SELECT tenant_id, status, count(*) FROM students GROUP BY 1, 2"))
+    for sql in (
+        "SELECT id FROM students",
+        "SELECT first_name FROM students",
+        "SELECT * FROM students",
+        "UPDATE students SET status = 'alumni'",
+        "DELETE FROM students",
+    ):
+        with pytest.raises(DBAPIError):
+            async with platform_engine.begin() as conn:
+                await conn.execute(text(sql))

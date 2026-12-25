@@ -3,7 +3,7 @@
 import re
 import secrets
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Response
@@ -12,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import FEE_CHECK_STALE_HOURS
+from app.core.modules import students_cap
 from app.core.passwords import hash_password_async, password_problem
 from app.core.rbac import grant_role, seed_system_roles
 from app.platform.common import (
@@ -56,6 +57,9 @@ class SchoolSummary(BaseModel):
     users_count: int
     last_login_at: datetime | None  # latest login of any user of the school
     fee_check: FeeCheckSummary | None  # null: the fees module is off
+    students_count: int  # active students, all branches
+    students_cap: int | None  # the limit in force; null: none
+    over_cap: bool  # more than the cap (the school is told already at the cap)
 
 
 class SchoolList(BaseModel):
@@ -133,7 +137,11 @@ _SUMMARY_SQL = (
     "  ORDER BY d.host LIMIT 1) AS primary_host,"
     " (SELECT count(*) FROM branches b WHERE b.tenant_id = t.id) AS branches_count,"
     " (SELECT count(*) FROM users u WHERE u.tenant_id = t.id) AS users_count,"
-    " (SELECT max(u.last_login_at) FROM users u WHERE u.tenant_id = t.id) AS last_login_at"
+    " (SELECT max(u.last_login_at) FROM users u WHERE u.tenant_id = t.id) AS last_login_at,"
+    " (SELECT count(*) FROM students st WHERE st.tenant_id = t.id AND st.status = 'active')"
+    "  AS students_count,"
+    " (SELECT m.limits -> 'students_cap' FROM tenant_modules m"
+    "  WHERE m.tenant_id = t.id AND m.module_key = 'students') AS students_cap"
     " FROM tenants t"
     " WHERE (CAST(:id AS uuid) IS NULL OR t.id = :id)"
     " AND (CAST(:pat AS text) IS NULL OR t.name ILIKE :pat OR t.slug ILIKE :pat)"
@@ -172,6 +180,13 @@ async def _fee_checks(db: PlatformDB, ids: list[UUID]) -> dict[UUID, FeeCheckSum
         text(_FEE_CHECKS_SQL), {"ids": ids, "hours": FEE_CHECK_STALE_HOURS}
     )
     return {r.tenant_id: FeeCheckSummary.model_validate(r, from_attributes=True) for r in rows}
+
+
+def _summary(row: Any) -> dict[str, Any]:
+    data: dict[str, Any] = row._asdict()
+    cap = students_cap(data["students_cap"])
+    data.update(students_cap=cap, over_cap=cap is not None and data["students_count"] > cap)
+    return data
 
 
 async def school_detail(db: PlatformDB, tenant_id: UUID) -> SchoolDetail:
@@ -217,7 +232,7 @@ async def school_detail(db: PlatformDB, tenant_id: UUID) -> SchoolDetail:
         )
     ).first()
     return SchoolDetail(
-        **row._asdict(),
+        **_summary(row),
         fee_check=(await _fee_checks(db, [tenant_id])).get(tenant_id),
         domains=list(domains),
         branding=Branding(**brand._asdict()) if brand else None,
@@ -246,7 +261,7 @@ async def list_schools(
         )
     ).all()
     checks = await _fee_checks(db, [r.id for r in rows])
-    items = [SchoolSummary(**r._asdict(), fee_check=checks.get(r.id)) for r in rows]
+    items = [SchoolSummary(**_summary(r), fee_check=checks.get(r.id)) for r in rows]
     return SchoolList(items=items, total=total)
 
 

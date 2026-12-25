@@ -31,8 +31,10 @@ from app.core.rbac import Access, guard, not_found
 from app.core.tenancy import CurrentTenantDB, set_job_context
 from app.modules.students.common import (
     DENIED_RESP,
+    PlanUsage,
     conflicts,
     free_numbers,
+    plan_usage,
     require_branch,
     scope_ids,
 )
@@ -172,6 +174,11 @@ class ImportInfo(BaseModel):
     summary: Summary | None  # once imported
 
 
+class ImportPlanUsage(PlanUsage):
+    after_import: int  # active students if the rows now set to import go in
+    will_exceed: bool  # after_import is above the cap (the import still runs)
+
+
 class ImportReport(ImportInfo):
     token: str | None  # send back to run: proves the person saw this very result
     totals: Totals | None
@@ -179,6 +186,7 @@ class ImportReport(ImportInfo):
     # for common names in the file, possible matches in branches the user cannot see are not
     # listed (says nothing about whether there were any): the head office can check them
     other_branch_matches_limited: bool = False
+    plan: ImportPlanUsage | None = None  # while the file is open for import
 
 
 class RowDecision(BaseModel):
@@ -346,7 +354,16 @@ def _totals(rows: list[Row]) -> Totals:
     return t
 
 
-def _report(imp: Stored, result: Result | None) -> ImportReport:
+def _plan_after(usage: PlanUsage, to_import: int) -> ImportPlanUsage:
+    after = usage.active_students + to_import
+    return ImportPlanUsage(
+        **usage.model_dump(),
+        after_import=after,
+        will_exceed=usage.cap is not None and after > usage.cap,
+    )
+
+
+def _report(imp: Stored, result: Result | None, usage: PlanUsage | None = None) -> ImportReport:
     if result is None:
         return ImportReport(**imp.info(), token=None, totals=None, rows=[])
     rows = [
@@ -361,10 +378,12 @@ def _report(imp: Stored, result: Result | None) -> ImportReport:
         )
         for r in result.rows
     ]
+    totals = _totals(result.rows)
     return ImportReport(
         **imp.info(),
+        plan=None if usage is None else _plan_after(usage, totals.to_import),
         token=_token(result),
-        totals=_totals(result.rows),
+        totals=totals,
         rows=rows,
         other_branch_matches_limited=result.limited,
     )
@@ -378,7 +397,8 @@ async def _checked(db: CurrentTenantDB, access: Access, imp: Stored) -> Result:
 async def _current_report(db: CurrentTenantDB, access: Access, imp: Stored) -> ImportReport:
     if imp.effective != "checked":
         return _report(imp, None)
-    return await _off_loop(_report, imp, await _checked(db, access, imp))
+    result = await _checked(db, access, imp)
+    return await _off_loop(_report, imp, result, await plan_usage(db))
 
 
 async def _session_is_open(db: CurrentTenantDB, session_id: UUID) -> bool | None:

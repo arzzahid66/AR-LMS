@@ -55,22 +55,23 @@ export function DiscountCard({
         </p>
       ) : null}
       <p>{months}</p>
-      <p className="break-words">{t("fd.disc.reasonLine", { reason: d.reason })}</p>
+      {/* The reasons come as null to people who may not see them (RULES R11.2). */}
+      {d.reason ? <p className="break-words">{t("fd.disc.reasonLine", { reason: d.reason })}</p> : null}
       <p className="break-words text-xs text-muted-foreground">{by("asked", d.requested_by_name, d.requested_at)}</p>
       {d.status === "rejected" ? (
         <p className="break-words text-xs text-muted-foreground">
-          {by("rejected", d.decided_by_name ?? "", d.decided_at)} · {d.decision_reason}
+          {[by("rejected", d.decided_by_name ?? "", d.decided_at), d.decision_reason].filter(Boolean).join(" · ")}
         </p>
       ) : d.decided_by_name ? (
         <p className="break-words text-xs text-muted-foreground">
-          {by("approved", d.decided_by_name, d.decided_at)} · {d.decision_reason}
+          {[by("approved", d.decided_by_name, d.decided_at), d.decision_reason].filter(Boolean).join(" · ")}
         </p>
       ) : d.decided_at ? (
         <p className="text-xs text-muted-foreground">{t("fd.disc.automatic")}</p>
       ) : null}
       {d.ended_at ? (
         <p className="break-words text-xs text-muted-foreground">
-          {by("ended", d.ended_by_name ?? "", d.ended_at)} · {d.end_reason}
+          {[by("ended", d.ended_by_name ?? "", d.ended_at), d.end_reason].filter(Boolean).join(" · ")}
         </p>
       ) : null}
       {d.held ? <p className="rounded-md bg-warning px-3 py-2 text-warning-foreground">{t("fd.disc.heldNote")}</p> : null}

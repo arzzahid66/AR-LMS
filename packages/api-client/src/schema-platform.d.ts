@@ -265,6 +265,7 @@ export interface paths {
         /**
          * Set School Module
          * @description Per-school override on top of the plan: switch one module on/off and set its limits.
+         *     Switching without `limits` keeps them.
          */
         put: operations["setSchoolModule"];
         post?: never;
@@ -511,13 +512,10 @@ export interface components {
         ModuleOverride: {
             /** Enabled */
             enabled: boolean;
-            /**
-             * Limits
-             * @default {}
-             */
-            limits: {
+            /** Limits */
+            limits?: {
                 [key: string]: unknown;
-            };
+            } | null;
         };
         /** ModuleState */
         ModuleState: {
@@ -692,6 +690,8 @@ export interface components {
             modules: components["schemas"]["SchoolModule"][];
             /** Name */
             name: string;
+            /** Over Cap */
+            over_cap: boolean;
             /** Primary Host */
             primary_host: string | null;
             /** Slug */
@@ -701,6 +701,10 @@ export interface components {
              * @enum {string}
              */
             status: "trial" | "active" | "suspended";
+            /** Students Cap */
+            students_cap: number | null;
+            /** Students Count */
+            students_count: number;
             subscription: components["schemas"]["SchoolSubscription"] | null;
             /** Timezone */
             timezone: string;
@@ -763,6 +767,8 @@ export interface components {
             last_login_at: string | null;
             /** Name */
             name: string;
+            /** Over Cap */
+            over_cap: boolean;
             /** Primary Host */
             primary_host: string | null;
             /** Slug */
@@ -772,6 +778,10 @@ export interface components {
              * @enum {string}
              */
             status: "trial" | "active" | "suspended";
+            /** Students Cap */
+            students_cap: number | null;
+            /** Students Count */
+            students_count: number;
             /** Users Count */
             users_count: number;
         };

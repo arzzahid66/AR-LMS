@@ -74,6 +74,7 @@ test("signed out: console pages go to the platform login", async () => {
 });
 
 test("2-step login: wrong password, wrong code, then in", async () => {
+  test.setTimeout(90_000); // the wait for a fresh code below can take 30s on its own
   await page.goto(`${WEB}/platform/login`);
   await page.getByLabel("Email").fill(EMAIL);
   await page.getByLabel("Password").fill("wrong-password-1");

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { NoAccess, PageHeader } from "@/components/school/bits";
 import { NewStudentForm } from "@/components/students/forms";
+import { PlanNotice } from "@/components/students/plan-notice";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { fieldClass } from "@/components/ui/field";
@@ -8,6 +9,7 @@ import { getT } from "@/lib/i18n";
 import { settingsUser } from "@/lib/school/access";
 import { UUID_RE, scall, signal } from "@/lib/school/api";
 import { can } from "@/lib/school/permissions";
+import { loadPlanUsage } from "@/lib/students/plan-usage";
 
 export async function ApiNewStudentPage({ params }: { params: { family?: string; fno?: string; fq?: string } }) {
   const t = getT();
@@ -15,13 +17,14 @@ export async function ApiNewStudentPage({ params }: { params: { family?: string;
   if (!can(me.permissions, "students.manage")) return <NoAccess />;
   const familyId = params.family && UUID_RE.test(params.family) ? params.family : null;
   const fq = (params.fq ?? "").trim().slice(0, 100);
-  const [classes, families, chosen] = await Promise.all([
+  const [classes, families, chosen, usage] = await Promise.all([
     can(me.permissions, "academics.view") ? scall((c) => c.GET("/api/v1/students/classes", { cache: "no-store", signal: signal() })) : null,
     !familyId && fq ? scall((c) => c.GET("/api/v1/students/families", { params: { query: { q: fq } }, cache: "no-store", signal: signal() })) : null,
     // The family number comes from the API by id; `fno` from the URL is only a search hint, never shown.
     familyId && params.fno
       ? scall((c) => c.GET("/api/v1/students/families", { params: { query: { q: params.fno!.slice(0, 40) } }, cache: "no-store", signal: signal() }))
       : null,
+    loadPlanUsage(),
   ]);
   const family = chosen?.kind === "ok" ? chosen.data.find((f) => f.id === familyId) : undefined;
   const chosenNo = family?.family_no ?? "";
@@ -73,6 +76,11 @@ export async function ApiNewStudentPage({ params }: { params: { family?: string;
   return (
     <>
       <PageHeader title={t("acd.new.title")} description={t("acd.new.desc")} back={{ href: "/admin/students", label: t("acd.students.back") }} />
+      {usage?.reached ? (
+        <div className="mb-4 max-w-2xl">
+          <PlanNotice usage={usage} />
+        </div>
+      ) : null}
       <Card className="mb-4 max-w-2xl">{note}</Card>
       {family?.has_parent_login ? (
         <p role="note" className="mb-4 max-w-2xl rounded-lg bg-warning p-3 text-sm font-medium text-warning-foreground">
