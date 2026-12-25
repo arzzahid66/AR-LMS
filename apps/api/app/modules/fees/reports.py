@@ -6,9 +6,6 @@ with the challan list and the defaulters. A collection date is the school's loca
 today's total. Branch scope is the student's branch, as everywhere in this module.
 """
 
-import csv
-import io
-import unicodedata
 from collections.abc import Callable, Iterable, Sequence
 from datetime import date, datetime
 from decimal import Decimal
@@ -22,6 +19,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 
 from app.core.academic import MAX_SESSION_MONTHS, session_too_long
+from app.core.csvfile import NO_STORE, Cell, CsvResponse, csv_response
 from app.core.rbac import Access, guard, not_found
 from app.core.tenancy import CurrentTenantDB
 from app.modules.fees.common import (
@@ -36,10 +34,8 @@ from app.modules.fees.common import (
     scope_ids,
 )
 
+
 # names and amounts must not stay in the browser cache of a shared office PC
-NO_STORE = {"Cache-Control": "no-store"}
-
-
 async def _no_store(response: Response) -> None:
     response.headers.update(NO_STORE)
 
@@ -472,46 +468,9 @@ def _fill_fee_list(report: FeeList, items: list[ChallanRow], students: Sequence[
 
 # ---------------------------------------------------------------- CSV
 
-Cell = str | int | Decimal | None  # str = typed by a person, int = a count, Decimal = rupees
-
-
-class CsvResponse(Response):
-    media_type = "text/csv"
-
 
 def _rupees(minor: int) -> Decimal:
     return Decimal(minor).scaleb(-2)  # exact, always two decimals
-
-
-FORMULA_STARTS = "=+-@\uff1d\uff0b\uff0d\uff20"  # and their full-width forms
-# categories that show as nothing: spaces, line breaks, controls, format characters
-INVISIBLE = {"Zs", "Zl", "Zp", "Cc", "Cf"}
-
-
-def _safe(value: Cell) -> str | int | Decimal:
-    """Text that a spreadsheet could run as a formula gets a leading apostrophe. Our own
-    numbers are left as numbers."""
-    if value is None:
-        return ""
-    if not isinstance(value, str) or not value or value[0].isalnum():  # most cells
-        return value
-    seen = next((c for c in value if unicodedata.category(c) not in INVISIBLE), "")
-    if unicodedata.category(value[0]) == "Cc" or (seen and seen in FORMULA_STARTS):
-        return "'" + value
-    return value
-
-
-def _csv(filename: str, header: Sequence[str], rows: Iterable[Sequence[Cell]]) -> CsvResponse:
-    out = io.StringIO()
-    out.write("\ufeff")  # Excel reads Urdu names as UTF-8 only with a BOM
-    # every text is quoted, so a ";" cannot start a new cell where Excel splits on it
-    writer = csv.writer(out, quoting=csv.QUOTE_NONNUMERIC)
-    writer.writerow(header)
-    writer.writerows([_safe(v) for v in row] for row in rows)
-    return CsvResponse(
-        out.getvalue(),
-        headers={"Content-Disposition": f'attachment; filename="{filename}"', **NO_STORE},
-    )
 
 
 @router.get("/collection.csv", operation_id="downloadCollectionReport", response_class=CsvResponse)
@@ -551,7 +510,7 @@ def _collection_csv(filename: str, rows: Sequence[Any]) -> CsvResponse:
         "Date,Time,Receipt no,Type,Admission no,Student,Method,Reference,Cashier,Amount (Rs),"
         "Reverses receipt,Reason"
     )
-    return _csv(filename, header.split(","), lines)
+    return csv_response(filename, header.split(","), lines)
 
 
 @router.get("/month.csv", operation_id="downloadMonthSummary", response_class=CsvResponse)
@@ -570,7 +529,7 @@ async def download_month_summary(
         "Branch,Class,Section,Students billed,Billed (Rs),Collected (Rs),Outstanding (Rs),"
         "Overdue (Rs)"
     )
-    return _csv(f"fee-month-{period}.csv", header.split(","), rows)
+    return csv_response(f"fee-month-{period}.csv", header.split(","), rows)
 
 
 @router.get("/fee-list.csv", operation_id="downloadFeeList", response_class=CsvResponse)
@@ -603,4 +562,4 @@ def _fee_list_csv(report: FeeList) -> CsvResponse:
     for column in report.month_totals:
         last += [*money(column), None]
     rows.append(last + money(report.total))
-    return _csv(f"fee-list-{report.class_id}.csv", header, rows)
+    return csv_response(f"fee-list-{report.class_id}.csv", header, rows)

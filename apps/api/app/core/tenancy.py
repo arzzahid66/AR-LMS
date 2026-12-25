@@ -78,6 +78,11 @@ async def act_as(session: AsyncSession, user_id: UUID) -> None:
     )
 
 
+async def set_audit_reason(session: AsyncSession, reason: str) -> None:
+    """Why the rows written next are changed: the audit_log trigger copies it (R3.2)."""
+    await session.execute(text("SELECT set_config('app.reason', :r, true)"), {"r": reason})
+
+
 async def set_job_context(conn: AsyncConnection, tenant_id: UUID) -> None:
     """Context of one background-job transaction for one school (fss_app, RLS applies)."""
     await conn.execute(

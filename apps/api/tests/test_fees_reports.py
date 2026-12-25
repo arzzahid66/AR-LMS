@@ -15,8 +15,9 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from app.core.csvfile import safe_cell as _safe
 from app.modules.fees.payments import PaymentCreate, collect
-from app.modules.fees.reports import _rupees, _safe
+from app.modules.fees.reports import _rupees
 from tests.conftest import TEST_USER_ID, School, set_context
 from tests.test_attendance_api import _h, _one, _user
 from tests.test_fees_api import (
