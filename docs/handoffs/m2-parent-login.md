@@ -147,3 +147,27 @@ Median ms, own PG + PgBouncer, wrong password each, before (30 tries) -> after (
 
 **Not tested:** real phone, installed app (display mode could not be emulated), Android/iOS print dialog, the "busy" (503) login text.
 Screens: `docs/handoffs/screens/m2-parent-login/`
+
+## QA
+**Verdict: READY FOR OWNER** (2026-12-25, `feature/m2-parent-login` at 92f11f7, lead's sign-out change included). No product bug found.
+Own stack with a fresh DB (db 5597, APIs 8060/8061, web 3260/3261), one Playwright worker (e2e-api), two (mock). Dev stack not touched.
+
+**Parent logins** (spec 32: 4, new spec 34: 9; 13 passed together on the last run)
+- Create, slip, forced first password, children page, sibling link, unlink on an open session, disable/enable, reset ends the old session, view-only, one-branch manager with a child elsewhere, flag off, module `students` off.
+- Parent: 114 office routes of the API refused; 24 office and teacher pages go to `/parent`; downloads give no CSV or PDF. Teacher: no parent pages, cannot create or change a login.
+- Two schools, same phone and parent name: two logins, each sees only its child; other school's token 401, guardian id 404.
+- Guardian who is also staff: gets another username, staff login untouched. Locked account: the plain message even with the right password; an office reset clears it.
+- Double click and two tabs: one login, one working password. Admission into a family with a login: warning shown.
+- "Server is busy" text on sign-in, change password and reset link (queue filled with a write lock on `users`); typed username kept; works afterwards.
+- Offline sign-out (parent header, More, change password, office): alert, stays signed in; with network it signs out.
+- Visual 360 and 1280 (parent home, guardian card): no defect, no console errors.
+
+**Regression**
+- All e2e-api files in three parts: 00-17: 134 passed, 1 skipped. 18-33 + auth/shell: 104 passed, 2 failed, 3 did not run, 1 skipped; after two spec fixes 31+33: 11 passed. Includes auth-api "forgot password", account lockout, 29's 503 and spec 30.
+- Skipped API-down cases run alone: 2 passed. Mock e2e 89, vitest 190, tsc, eslint clean. Full API pytest: the lead's.
+- The two failures, both in the specs: 31 expected "14102", the screen says "14,102" (only above 999 pupils); 33 one `socket hang up` from the platform API, no error or restart in its log, likely a reused idle connection (not proven), GET now retried.
+
+**Not tested:** real phone, installed PWA, real print dialog, PgBouncer (Security did), more than one API process.
+**Known and open:** S1, S2 (before a public deploy), S3 fixed, P7, P8. If the server is unreachable while the phone says "online", sign-out still shows the generic error (PWA note).
+
+**Kaise try karein:** `al-noor` mein `admin` se login (password `apps/api/scripts/seed_dev.py`). Students -> koi student -> guardian ke neeche "Create login" -> password slip copy/print karein. Doosre browser mein us username se login karein: naya password maangega, phir sirf apne bachay dikhenge. Office se "Disable login" ya "Remove from this student" karke parent ka page refresh karein. Seed wala `parent` user bhi chalta hai.

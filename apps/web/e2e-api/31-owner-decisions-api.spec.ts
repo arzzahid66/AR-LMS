@@ -65,6 +65,7 @@ async function setLimits(request: APIRequestContext, limits: Record<string, unkn
   await setModule(request, "students", true, limits);
 }
 
+const n = (count: number) => count.toLocaleString("en-PK"); // the screen groups thousands
 const activeStudents = async (request: APIRequestContext) => (await call(request, "GET", "/students/plan-usage")).active_students as number;
 
 test.beforeAll(async ({ playwright }) => {
@@ -126,14 +127,14 @@ test("students cap: the import warns before passing it, then the list and form s
   const line = (first: string) => `,${first},${RUN},female,2015-03-25,,Cap ${RUN},A,,Imran Malik,father,,,,`;
   await page.getByLabel("CSV file").setInputFiles({ name: "cap.csv", mimeType: "text/csv", buffer: Buffer.from(`${header}\r\n${line("Capone")}\r\n${line("Captwo")}\r\n`) });
   await page.getByRole("button", { name: "Upload and check" }).click();
-  await expect(notice(page)).toContainText(`Your plan covers ${cap} students. After this import you would have ${cap + 1}.`, { timeout: 20_000 });
+  await expect(notice(page)).toContainText(`Your plan covers ${n(cap)} students. After this import you would have ${n(cap + 1)}.`, { timeout: 20_000 });
   expect(await noHScroll(page)).toBe(true);
   await page.getByRole("button", { name: "Import students: 2" }).click();
   await page.getByRole("button", { name: "Yes, import now (2)" }).click();
   await expect(page.getByRole("heading", { name: "Students imported: 2" })).toBeVisible({ timeout: 30_000 });
 
   await page.goto("/admin/students");
-  await expect(notice(page)).toContainText(`Your plan covers ${cap} students, you have ${cap + 1}. You can keep adding; please contact us.`);
+  await expect(notice(page)).toContainText(`Your plan covers ${n(cap)} students, you have ${n(cap + 1)}. You can keep adding; please contact us.`);
   expect(await noHScroll(page)).toBe(true);
 
   await page.goto("/admin/students/new");

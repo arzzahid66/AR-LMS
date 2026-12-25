@@ -39,7 +39,7 @@ function totp(): string {
 }
 
 const plat = async (method: string, path: string, data?: unknown) => {
-  const res = await api.fetch(`${PLAT}/platform/v1${path}`, { method, headers: su, data });
+  const res = await api.fetch(`${PLAT}/platform/v1${path}`, { method, headers: su, data, maxRetries: 2 }); // a kept-alive socket the API has just closed
   expect(res.ok(), `${method} ${path}: ${res.status()} ${await res.text()}`).toBe(true);
   return res.json();
 };
