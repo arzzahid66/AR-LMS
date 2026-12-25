@@ -584,11 +584,16 @@ def _find_duplicates(rows: list[Row], school: Snapshot) -> bool:
     values: dict[tuple[str, str], set[str]] = {}
     for reason_, name_, value in in_file:
         values.setdefault((reason_, name_), set()).add(value)
-    unshown = (
-        {key for key, seen in values.items() if len(seen) > MAX_GUESSES}
-        if school.hidden_branches
-        else set()
-    )
+    # and the other way round: one known phone or CNIC with many first names
+    names: dict[tuple[str, str], set[str]] = {}
+    for reason_, name_, value in in_file:
+        if reason_ in ("name_phone", "name_cnic"):
+            names.setdefault((reason_, value), set()).add(name_)
+    unshown: set[tuple[str, str]] = set()  # (reason, name)
+    unshown_values: set[tuple[str, str]] = set()  # (reason, phone or CNIC)
+    if school.hidden_branches:
+        unshown = {key for key, seen in values.items() if len(seen) > MAX_GUESSES}
+        unshown_values = {key for key, seen in names.items() if len(seen) > MAX_GUESSES}
 
     for row, keys in row_keys:
         found: dict[str, Match] = {}
@@ -600,7 +605,7 @@ def _find_duplicates(rows: list[Row], school: Snapshot) -> bool:
                 if (sig := f"s:{p.id}") in found:
                     continue
                 visible = _can_see(school.view, p.branch_id)
-                if not visible and key[:2] in unshown:
+                if not visible and (key[:2] in unshown or (key[0], key[2]) in unshown_values):
                     continue
                 if visible:
                     name = " ".join(x for x in (p.first_name, p.last_name) if x)
@@ -614,7 +619,7 @@ def _find_duplicates(rows: list[Row], school: Snapshot) -> bool:
                     found[sig] = Match(row_no=other.raw.n, reason=reason)
         row.matches = list(found.values())
         row.seen = sorted(found)
-    return bool(unshown)
+    return bool(unshown or unshown_values)
 
 
 # ---------------------------------------------------------------- class places

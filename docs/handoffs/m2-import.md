@@ -139,3 +139,38 @@
 
 **Not tested:** real phone, installed PWA CSV download, Android file picker, a stalled (silent) connection during Import.
 Screens: `docs/handoffs/screens/m2-import/`
+
+## Security (re-check of 7910c21)
+**Verdict: BLOCK** (fss-backend: one high, S12; fix S6b in the same pass, S13 is one line). S1-S5 and S7 are closed, S6 half. Private DB (migrations to 0018) in fss-qa-testdb2 behind a throwaway PgBouncer, pool 20. `[R]` reproduced, `[C]` read.
+
+**Must fix**
+- **S12 high [R] Parallel import requests still stop every school** (`csvfile.off_loop`, `imports.py` `_stored(lock=True)`, `_limit_uploads`). This is the rest of S8, which I rated low without measuring; that was wrong. Each check waits for one of 2 threads, a row lock or the upload lock while holding its DB connection. 30 parallel requests by one user on one 2,000-row file; another school's list (normally 0.2 s) waited **15 s** (GET), **27 s** (PUT decisions), **16 s** (uploads). GET and PUT have no limit, so a loop keeps everybody out. Fix, before the DB opens, in the same route class: one import request at a time per user (from the token), at most about 4 for the whole process, others wait there without a connection; cover GET and DELETE too. Test like S1: 30 parallel GET and PUT, other school answers in under 2 s.
+- **S6b medium [R] Guessing works the other way round** (`import_check.py`, `unshown`). The rule counts values per name, not names per value. A known phone, or a known CNIC, with 2,000 different first names in one file returned the hidden child's **first name**, flag false. Fix: also leave out hidden matches when one phone or CNIC comes with more than 5 different first names (same flag, from the file only). Not for birth dates: many pupils share one.
+- **S13 medium [R], older than this slice: JSON routes have no body cap, even without login.** Five 100 MB posts to `/auth/login` for a school that does not exist: API memory 125 -> 688 MB, `/health` up to 0.8 s; a 50 MB one is echoed back in full in the 422. Small and safe now: FastAPI 0.168 has `FastAPI(max_body_size=...)`; set 3 MB in `main.py` and `platform_main.py`. Tried with 3 MB: declared and chunked 4 MB bodies = 413, all import tests pass. The proxy should also cap size and body time at deploy (slow bodies without login); not a replacement.
+
+**S6 judged**
+- Lead's rule instead of refusing files: accepted. 2,000 birth dates for one name: nothing shown; spelling variants count together; the flag depends on the file only.
+- Split over files: 5 values x 60 files = 300 guesses a day per target and user. Phones: useless. A birth date, full name and class known: a few days at the full limit, visible in `student_imports`. Accepted.
+- CNIC alone ("belongs to a family you cannot add to"): accepted. It gives no name, and without it the office would create a second family. With S6b fixed it cannot be turned into a child's name in bulk.
+
+**Closed**
+- S1 [R]: 60 slow uploads, other school 0.16 s, each cut at 30 s. S3 [R]: long cell 422; 500 rows of worst-case 500-character cells 2.0 s. S7 [R]: unknown or huge row 422.
+- S2 [R]: 12 rows / 12 guardians import, 13 refused; also by CNIC, by a number + CNIC chain, and on a later file; an existing guardian may still join a full family; 500 rows `N/A` = 500 families.
+- S4 [R]: after 1,000 typed `STU-` and `FAM-` numbers and one huge one, the import and 6 parallel form admissions got the next free numbers. S5: backend test [R].
+- Upload counter [R]: 40 parallel uploads = 20 accepted, 20 x 429, one open. Rejected files are not counted, but they also reveal nothing.
+- `core/body.py` [R]: missing, unsigned (`alg none`), altered and expired tokens = 401 before the body; foreign school's token and old token version = 401 after it (later checks still run); chunked works, chunked or declared 3 MB = 413; bad, negative, short or double length = 400.
+
+**Web part [C]: pass.** Upload: same-origin check, exact `text/csv` (another site needs a preflight), 2 MB while reading, UUIDs checked, token only from httpOnly cookies. Template and errors routes: GET only, `no-store`, `nosniff`, fixed redirect path. Pages and actions: login + `students.manage`, module and branch by the API; not on the platform host. No unsafe HTML, nothing kept in browser storage. Low: `readFile` has no time limit of its own (holds up to 2 MB before login is checked).
+
+**Runs:** import suite through PgBouncer with the 3 MB cap: 28 passed, 0 failed; own probes: 5 test groups, 16 raw requests, 5 load runs. **Re-check after the fix:** S12, S6b, S13 only.
+
+## Backend (fix S12, S6b, S13)
+**Verdict:** fixed, ready for security re-check. Import, body limit, auth, platform, openapi, guards and isolation tests: 119 passed, 0 failed (private DB in testdb2, no PgBouncer); ruff, format, mypy clean. Full suite: lead. 2,000-row import 8.3-13.8 s on the shared PC (write path unchanged).
+- S12: `core/gate.py`, taken in the body-first route before any database work, for upload, GET, decisions, errors.csv, run and discard (not list, template). One at a time per user, 4 at once **per process** (N API processes = N times). A user may have 8 under way (arriving, waiting, running); more = 429. Others wait up to 30 s with no connection, then 503. Released on errors, cancel, timeout, disconnect. Checks use a thread that is always free (no wait for a thread while connected).
+- Other school under 30 parallel GET/PUT on a 2,000-row file: waited at most 0.4 s (one user, pool 2) and 0.9 s (six users, pool 5, all 30 = 200).
+- S6b: hidden matches also left out when one phone or CNIC has over 5 first names in the file (flag set); not birth dates.
+- S13: `FastAPI(max_body_size=3 MB)` in `main.py` and `platform_main.py` (checked in FastAPI 0.168 / Starlette source). Import keeps its 2 MB JSON message; above 3 MB the 413 body is the framework's plain "Content Too Large".
+- Limit left: a user's 9th request is refused before its body is read; 4 busy users can make another school's import (only imports) wait. The proxy still needs size and body-time limits.
+**For frontend** (client files unchanged):
+- 429 "too many import requests at once: wait for the others to finish" and 503 "the import is busy: try again in a moment", both `Retry-After: 5`, on the gated routes. 429 on upload is also the upload limit: tell them apart by the text. 503 is safe to retry; run is idempotent.
+- A request may now wait up to 30 s: the web's call timeout for import routes should be longer than that.

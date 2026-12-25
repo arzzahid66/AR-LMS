@@ -5,6 +5,8 @@ import csv
 import io
 import logging
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
 from datetime import date, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -15,6 +17,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import AsyncAdaptedQueuePool
 
+from app.core import body as body_reading
 from app.core.config import get_settings
 from app.core.tenancy import set_job_context
 from app.core.tokens import create_access_token
@@ -167,7 +170,10 @@ async def test_file_and_header_errors(
         r = await upload(client, owner_engine, a, content)
         assert r.status_code == 422 and expected in r.json()["detail"], (content[:60], r.text)
     big = header.encode() + b"\n" + b"," * MAX_BYTES
-    assert (await upload(client, owner_engine, a, big)).status_code == 413
+    r = await upload(client, owner_engine, a, big)
+    assert r.status_code == 413 and "2 MB" in r.json()["detail"], r.text
+    # over the app-wide 3 MB cap the answer is the plain 413 of the framework
+    assert (await upload(client, owner_engine, a, big + big)).status_code == 413
 
     async def chunks() -> Any:  # no Content-Length: the limit applies while reading
         for _ in range(40):
@@ -862,7 +868,7 @@ async def test_timing_2000_rows(
 async def test_slow_uploads_hold_no_database_connection(
     client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
 ) -> None:
-    """S1: 25 uploads that have sent one byte, a pool of 2: another school is not slowed."""
+    """S1: 24 uploads that have sent one byte, a pool of 2: another school is not slowed."""
     a, b = two_schools
     session_id = await _session_id(owner_engine, a)
     engine = create_async_engine(
@@ -881,15 +887,17 @@ async def test_slow_uploads_hold_no_database_connection(
         await gate.wait()
         yield content[1:]
 
-    def send() -> Any:
+    users = [await _user(owner_engine, a, "admin") for _ in range(3)]
+
+    def send(user: UUID) -> Any:
         return client.post(
             IMP,
             params={"branch_id": str(a.branch_ids[0]), "session_id": session_id},
-            headers=_h(a),
+            headers=_h(a, user),
             content=slowly(),
         )
 
-    uploads = [asyncio.create_task(send()) for _ in range(25)]
+    uploads = [asyncio.create_task(send(u)) for u in users for _ in range(8)]
     try:
         await asyncio.sleep(0.5)
         for school in (b, a):
@@ -902,7 +910,7 @@ async def test_slow_uploads_hold_no_database_connection(
         done = await asyncio.gather(*uploads)
         await engine.dispose()
     codes = [r.status_code for r in done]
-    assert codes.count(201) == 20 and codes.count(429) == 5, codes
+    assert codes == [201] * 24, codes
 
 
 async def test_body_is_not_read_without_a_signed_token(
@@ -1277,3 +1285,209 @@ async def test_cleanup_goes_on_and_logs_no_values(
     r = await run(client, b, report)
     assert r.status_code == 500 and r.json() == {"detail": "the import failed"}
     assert "database error" in caplog.text and "secret-value" not in caplog.text
+
+
+# ---------------------------------------------------------------- re-check: S12, S6b
+
+
+@asynccontextmanager
+async def small_pool(size: int) -> AsyncIterator[None]:
+    """The app on a real pool of `size` connections (tests otherwise open one per request)."""
+    engine = create_async_engine(
+        get_settings().database_url.get_secret_value(),
+        poolclass=AsyncAdaptedQueuePool,
+        pool_size=size,
+        max_overflow=0,
+        pool_timeout=30,
+    )
+    before = app.state.sessionmaker
+    app.state.sessionmaker = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        yield
+    finally:
+        app.state.sessionmaker = before
+        await engine.dispose()
+
+
+async def test_parallel_requests_do_not_stop_other_schools(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    """S12: 30 parallel GET and PUT on a 2,000-row file."""
+    a, b = two_schools
+    report = await checked(client, owner_engine, a, *[kid(f"K{i}") for i in range(2000)])
+    url = f"{IMP}/{report['id']}"
+    users = [a.user_id] + [await _user(owner_engine, a, "admin") for _ in range(5)]
+
+    def request(i: int, user: UUID) -> Any:
+        if i % 2:
+            body = {"decisions": [{"row_no": 2, "join_family": False}]}
+            return client.put(f"{url}/decisions", headers=_h(a, user), json=body)
+        return client.get(url, headers=_h(a, user))
+
+    async def measure(pool: int, senders: list[UUID], each: int) -> list[int]:
+        async with small_pool(pool):
+            tasks = [asyncio.create_task(request(i, u)) for u in senders for i in range(each)]
+            await asyncio.sleep(0.3)
+            waits = []
+            while not all(t.done() for t in tasks):
+                start = time.perf_counter()
+                r = await client.get(S, headers=_h(b))
+                waits.append(time.perf_counter() - start)
+                assert r.status_code == 200
+                await asyncio.sleep(0.5)
+            print(  # noqa: T201
+                f"{len(senders)} user(s), {len(tasks)} requests: other school waited at most"
+                f" {max(waits):.2f}s"
+            )
+            assert max(waits) < 2
+            return [t.result().status_code for t in tasks]
+
+    # one user: one connection however many requests, the rest refused at once
+    codes = await measure(2, users[:1], 30)
+    assert sorted(codes) == [200] * 8 + [429] * 22, codes
+    # six users: four run, the others wait without a connection, nobody sees an error
+    codes = await measure(5, users, 5)
+    assert codes == [200] * 30, codes
+    assert imports.GATE.idle()
+
+
+async def test_two_tabs_and_quick_clicks(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    a, _ = two_schools
+    report = await checked(client, owner_engine, a, kid("A"), kid("B"))
+    url = f"{IMP}/{report['id']}"
+    body = {"decisions": [{"row_no": 2, "join_family": False}]}
+    both = await asyncio.gather(
+        client.get(url, headers=_h(a)),
+        client.put(f"{url}/decisions", headers=_h(a), json=body),
+        client.get(url, headers=_h(a)),
+        client.get(f"{url}/errors.csv", headers=_h(a)),
+        run(client, a, report),
+        run(client, a, report),
+        client.get(url, headers=_h(a)),
+    )
+    assert [r.status_code for r in both if r.status_code not in (200, 409)] == []
+    assert (await _counts(owner_engine, a))[0] == 2
+    assert imports.GATE.idle()
+
+
+async def test_turns_are_given_back_on_errors_timeouts_and_disconnects(
+    client: httpx.AsyncClient,
+    owner_engine: AsyncEngine,
+    two_schools: tuple[School, School],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    a, _ = two_schools
+    report = await checked(client, owner_engine, a, kid("A"))
+    url = f"{IMP}/{report['id']}"
+
+    # ordinary errors: unknown import, bad file, a database error inside the import
+    assert (await client.get(f"{IMP}/{uuid4()}", headers=_h(a))).status_code == 404
+    assert (await upload(client, owner_engine, a, b"nonsense")).status_code == 422
+
+    async def broken(db: Any, *args: Any) -> None:
+        await db.session.execute(text("SELECT CAST('x' AS integer)"))
+
+    with monkeypatch.context() as m:
+        m.setattr(imports, "_write", broken)
+        assert (await run(client, a, report)).status_code == 500
+    assert imports.GATE.idle()
+
+    # waiting too long answers 503; a cancelled request lets the next one in
+    running = asyncio.Event()
+
+    async def stuck(*args: Any) -> None:
+        running.set()
+        await asyncio.Event().wait()
+
+    with monkeypatch.context() as m:
+        m.setattr(imports, "_checked", stuck)
+        m.setattr(imports.GATE, "wait", 0.3)
+        first = asyncio.create_task(client.get(url, headers=_h(a)))
+        await asyncio.wait_for(running.wait(), 5)
+        second = await client.get(url, headers=_h(a))
+        assert second.status_code == 503 and second.headers["retry-after"] == "5"
+        first.cancel()
+        with suppress(asyncio.CancelledError):
+            await first
+    assert imports.GATE.idle()
+    assert (await client.get(url, headers=_h(a))).status_code == 200
+
+    # the upload stops sending, or goes away
+    async def stalls() -> Any:
+        yield b"a"
+        await asyncio.Event().wait()
+
+    with monkeypatch.context() as m:
+        m.setattr(body_reading, "READ_SECONDS", 0.3)
+        r = await client.post(
+            IMP,
+            params={"branch_id": str(a.branch_ids[0]), "session_id": str(uuid4())},
+            headers=_h(a),
+            content=stalls(),
+        )
+        assert r.status_code == 408, r.text
+
+    sent: list[Any] = []
+    messages = [{"type": "http.request", "body": b"a", "more_body": True}]
+
+    async def receive() -> Any:
+        return messages.pop() if messages else {"type": "http.disconnect"}
+
+    async def send(message: Any) -> None:
+        sent.append(message)
+
+    headers = [(k.lower().encode(), v.encode()) for k, v in _h(a).items()]
+    query = f"branch_id={a.branch_ids[0]}&session_id={uuid4()}".encode()
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": IMP,
+        "raw_path": IMP.encode(),
+        "query_string": query,
+        "headers": headers,
+        "client": ("127.0.0.1", 1),
+        "server": ("test", 80),
+    }
+    await asyncio.wait_for(app(scope, receive, send), 5)
+    assert sent[0]["status"] == 400
+    assert imports.GATE.idle()
+
+
+async def test_one_phone_or_cnic_with_many_names_finds_nothing(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    """S6b: a known phone or CNIC with 2,000 first names."""
+    a, _ = two_schools
+    far = await client.post(
+        S,
+        headers=_h(a),
+        json={
+            "first_name": "Zoya",
+            "branch_id": str(a.branch_ids[1]),
+            "guardians": [
+                {
+                    "first_name": "Aslam",
+                    "last_name": "Khan",
+                    "relation": "father",
+                    "phone": "0300-7000001",
+                    "cnic": "35201-7000001-1",
+                }
+            ],
+        },
+    )
+    assert far.status_code == 201
+    clerk = await _user(owner_engine, a, "principal", a.branch_ids[0])
+    names = [f"N{i}" for i in range(1999)] + ["Zoya"]
+    for extra in ({"phone": "0300-7000001"}, {"cnic": "35201-7000001-1"}):
+        probe = [kid(n, **extra) for n in names]
+        report = await checked(client, owner_engine, a, *probe, user=clerk)
+        assert report["other_branch_matches_limited"] is True
+        assert not any(r["matches"] for r in report["rows"])
+    report = await checked(client, owner_engine, a, *probe)  # sees every branch
+    assert report["other_branch_matches_limited"] is False
+    assert row_of(report, 2001)["matches"][0]["reason"] == "name_cnic"

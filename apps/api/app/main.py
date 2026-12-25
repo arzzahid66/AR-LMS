@@ -8,6 +8,7 @@ from fastapi.routing import APIRoute
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app import api_v1, auth, health, iam
+from app.core.body import MAX_BODY_BYTES
 from app.core.config import get_settings
 from app.core.db import create_engine
 from app.core.modules import mount_modules
@@ -49,6 +50,7 @@ app = FastAPI(
     version="0.0.0",
     lifespan=lifespan,
     generate_unique_id_function=operation_id,
+    max_body_size=MAX_BODY_BYTES,
     # Read from the environment directly: the app object exists before Settings is built
     # (the OpenAPI export runs without DATABASE_URL/JWT_SECRET). Same default as Settings.
     **docs_routes(os.environ.get("APP_ENV", "production")),  # type: ignore[arg-type]

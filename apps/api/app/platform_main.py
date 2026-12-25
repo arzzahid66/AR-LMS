@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app.core.body import MAX_BODY_BYTES
 from app.core.db import create_engine
 from app.platform import audit, auth, flags, plans, schools
 from app.platform.config import get_platform_settings
@@ -48,6 +49,7 @@ app = FastAPI(
     version="0.0.0",
     lifespan=lifespan,
     generate_unique_id_function=operation_id,
+    max_body_size=MAX_BODY_BYTES,
     **docs_routes(os.environ.get("APP_ENV", "production")),  # type: ignore[arg-type]
 )
 

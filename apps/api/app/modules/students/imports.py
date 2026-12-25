@@ -9,13 +9,15 @@ never logged. Permission students.manage, scoped to the import's branch.
 import hashlib
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import partial
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
+import anyio
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -23,7 +25,8 @@ from sqlalchemy.exc import StatementError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.body import body_first
-from app.core.csvfile import NO_STORE, CsvResponse, csv_response, off_loop
+from app.core.csvfile import NO_STORE, CsvResponse, csv_response
+from app.core.gate import Gate
 from app.core.rbac import Access, guard, not_found
 from app.core.tenancy import CurrentTenantDB, set_job_context
 from app.modules.students.common import (
@@ -92,9 +95,31 @@ def _body_limit(endpoint: str) -> int:
     return MAX_BYTES if endpoint == "upload_import" else JSON_BYTES
 
 
+# every route that checks or locks an import: one at a time per user, 4 per process
+GATE = Gate()
+HEAVY = frozenset(
+    {
+        "upload_import",
+        "get_import",
+        "decide_import",
+        "download_import_errors",
+        "discard_import",
+        "run_import",
+    }
+)
+
+
+async def _off_loop[**P, T](func: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """A worker thread that is free at once: GATE already bounds the imports that run, so none
+    waits for a thread while it holds its database connection."""
+    return await anyio.to_thread.run_sync(partial(func, *args, **kwargs))
+
+
 router = APIRouter(
     # the body is read before any database connection is taken (app/core/body.py)
-    route_class=body_first(_body_limit, "the upload is too large: a file can be 2 MB at most"),
+    route_class=body_first(
+        _body_limit, "the upload is too large: a file can be 2 MB at most", GATE, HEAVY
+    ),
     prefix="/imports",
     tags=["students: import"],
     responses=DENIED_RESP,
@@ -346,13 +371,13 @@ def _report(imp: Stored, result: Result | None) -> ImportReport:
 
 async def _checked(db: CurrentTenantDB, access: Access, imp: Stored) -> Result:
     school = await _snapshot(db, access, imp.branch_id, imp.session_id)
-    return await off_loop(check, imp.raws(), school, imp.decisions or {})
+    return await _off_loop(check, imp.raws(), school, imp.decisions or {})
 
 
 async def _current_report(db: CurrentTenantDB, access: Access, imp: Stored) -> ImportReport:
     if imp.effective != "checked":
         return _report(imp, None)
-    return await off_loop(_report, imp, await _checked(db, access, imp))
+    return await _off_loop(_report, imp, await _checked(db, access, imp))
 
 
 async def _session_is_open(db: CurrentTenantDB, session_id: UUID) -> bool | None:
@@ -447,7 +472,7 @@ async def upload_import(
     await _limit_uploads(db)
     content = await request.body()  # already read, within MAX_BYTES, by the route class
     try:
-        raws = await off_loop(parse_file, content)
+        raws = await _off_loop(parse_file, content)
     except FileError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     digest = hashlib.sha256(content).hexdigest()
@@ -565,7 +590,7 @@ async def download_import_errors(
         for r in result.rows
         if r.issues
     ]
-    return await off_loop(csv_response, "students-errors.csv", [*COLUMNS, PROBLEMS], lines)
+    return await _off_loop(csv_response, "students-errors.csv", [*COLUMNS, PROBLEMS], lines)
 
 
 @router.delete("/{import_id}", status_code=204, operation_id="discardStudentImport")
@@ -626,8 +651,8 @@ async def run_import(
         raise HTTPException(status_code=409, detail=ENDED)
     await _refuse_imported_file(db, imp.file_sha256)
     school = await _snapshot(db, access, imp.branch_id, imp.session_id)
-    result = await off_loop(check, imp.raws(), school, imp.decisions or {})
-    if await off_loop(_token, result) != body.token:
+    result = await _off_loop(check, imp.raws(), school, imp.decisions or {})
+    if await _off_loop(_token, result) != body.token:
         raise HTTPException(status_code=409, detail=CHANGED)
     totals = _totals(result.rows)
     if totals.undecided:
