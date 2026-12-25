@@ -8,6 +8,56 @@ type S = components["schemas"];
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
 export const PAGE_SIZE = 25;
 
+/** An import request may wait 30 s in the API's queue before its work starts: leave room for both. */
+export const CALL_MS = 90_000;
+export const RUN_MS = 150_000;
+/** How long our upload route waits for the file from the browser. */
+export const READ_MS = 30_000;
+
+/** The API's queue turned the request away: nothing was done, so trying again is safe. */
+export type Busy = "busy" | "tooMany";
+
+export function busyReason(status: number, detail: string): Busy | null {
+  if (status === 429 && detail.startsWith("too many import requests")) return "tooMany";
+  if (status === 503 && detail.startsWith("the import is busy")) return "busy";
+  return null;
+}
+
+/** The body, "tooLarge" as soon as it passes the limit, or "slow" when it has not all arrived in time. */
+export async function readLimited(body: ReadableStream<Uint8Array> | null, limit: number, ms: number): Promise<Uint8Array | "tooLarge" | "slow"> {
+  if (!body) return new Uint8Array();
+  const reader = body.getReader();
+  let slow = false;
+  const timer = setTimeout(() => {
+    slow = true;
+    void reader.cancel(); // ends the pending read
+  }, ms);
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (slow) return "slow";
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) {
+        void reader.cancel();
+        return "tooLarge";
+      }
+      chunks.push(value);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+  const file = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    file.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return file;
+}
+
 /** What one row card needs: the whole report of 2,000 rows would be heavy on a phone. */
 export type Row = {
   n: number;
@@ -197,6 +247,8 @@ export function uploadError(status: number, detail = ""): UploadError {
   if (status === 413) return { key: "imp.up.tooLarge" };
   if (status === 408) return { key: "imp.up.slow" };
   if (status === 409) return { key: "imp.up.alreadyImported" };
+  const busy = busyReason(status, detail);
+  if (busy) return { key: `imp.busy.${busy}` };
   if (status === 429) return { key: detail.includes("in a day") ? "imp.up.tooManyDay" : "imp.up.tooManyHour" };
   if (status === 401) return { key: "imp.up.signedOut" };
   if (status === 403 || status === 404) return { key: "imp.up.notAllowed" };

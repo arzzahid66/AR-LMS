@@ -12,21 +12,23 @@ import { getT } from "@/lib/i18n";
 import { settingsUser } from "@/lib/school/access";
 import { UUID_RE, scall, signal } from "@/lib/school/api";
 import { branchChoices, can } from "@/lib/school/permissions";
-import { compactReport, openSessions } from "@/lib/students/import";
+import { CALL_MS, compactReport, openSessions } from "@/lib/students/import";
 import { discardImport } from "@/lib/students/import-actions";
+import { queued } from "@/lib/students/import-route";
 
 const get = () => ({ cache: "no-store" as const, signal: signal() });
 
-function DownloadFailed() {
+function DownloadFailed({ why }: { why?: string }) {
+  if (!why) return null;
   return (
     <p role="alert" className="rounded-md bg-warning px-3 py-2 text-sm text-warning-foreground">
-      {getT()("imp.downloadFailed")}
+      {getT()(why === "busy" || why === "tooMany" ? `imp.busy.${why}` : "imp.downloadFailed")}
     </p>
   );
 }
 
 /** Students -> Import: instructions, template, upload, and the uploads made before. */
-export async function ApiImportHomePage({ failed }: { failed: boolean }) {
+export async function ApiImportHomePage({ download }: { download?: string }) {
   const t = getT();
   const me = await settingsUser("/admin/students/import");
   // /auth/me has no students.* permissions while the module is off.
@@ -49,7 +51,7 @@ export async function ApiImportHomePage({ failed }: { failed: boolean }) {
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <PageHeader title={t("imp.title")} description={t("imp.desc")} back={{ href: "/admin/students", label: t("acd.students.back") }} />
-      {failed ? <DownloadFailed /> : null}
+      <DownloadFailed why={download} />
 
       <Card className="flex flex-col gap-3">
         <CardTitle>{t("imp.step1")}</CardTitle>
@@ -59,7 +61,9 @@ export async function ApiImportHomePage({ failed }: { failed: boolean }) {
           <li>{t("imp.help.dashes")}</li>
           <li>{t("imp.help.save")}</li>
         </ul>
-        <a href="/admin/students/import/template" download className={buttonVariants({ variant: "outline" })}>
+        {/* A file, not a page. No `download` attribute: a failure must come back to this page, not be saved. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/admin/students/import/template" className={buttonVariants({ variant: "outline" })}>
           {t("imp.template")}
         </a>
       </Card>
@@ -113,21 +117,35 @@ export async function ApiImportHomePage({ failed }: { failed: boolean }) {
 }
 
 /** One upload: its check (while open) or what it imported. */
-export async function ApiImportCheckPage({ id, failed }: { id: string; failed: boolean }) {
+export async function ApiImportCheckPage({ id, download }: { id: string; download?: string }) {
   const t = getT();
   const me = await settingsUser("/admin/students/import");
   if (!can(me.permissions, "students.manage")) return <NoAccess />;
   if (!UUID_RE.test(id)) notFound();
-  const report = await scall((c) =>
-    c.GET("/api/v1/students/imports/{import_id}", { params: { path: { import_id: id } }, cache: "no-store", signal: AbortSignal.timeout(30_000) }),
+  const report = await queued((c) =>
+    c.GET("/api/v1/students/imports/{import_id}", { params: { path: { import_id: id } }, cache: "no-store", signal: AbortSignal.timeout(CALL_MS) }),
   );
+  if (report.kind === "busy") {
+    return (
+      <div className="flex max-w-3xl flex-col gap-4">
+        <PageHeader title={t("imp.title")} back={{ href: "/admin/students/import", label: t("imp.back") }} />
+        <Card role="alert" className="flex flex-col gap-3">
+          <p className="text-sm">{t(`imp.busy.${report.why}`)}</p>
+          {/* A plain link: the page is loaded again from the server. */}
+          <a href={`/admin/students/import/${id}`} className={buttonVariants()}>
+            {t("app.retry")}
+          </a>
+        </Card>
+      </div>
+    );
+  }
   if (report.kind !== "ok") return <LoadProblem result={report} />;
   const data = compactReport(report.data);
 
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <PageHeader title={t("imp.title")} back={{ href: "/admin/students/import", label: t("imp.back") }} />
-      {failed ? <DownloadFailed /> : null}
+      <DownloadFailed why={download} />
       {data.status === "imported" && data.summary ? <ImportSummary summary={data.summary} /> : <ImportCheck key={data.id} initial={data} />}
     </div>
   );

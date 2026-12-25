@@ -4,6 +4,8 @@ import {
   MAX_FILE_BYTES,
   PAGE_SIZE,
   afterSave,
+  busyReason,
+  readLimited,
   changedRows,
   compactReport,
   fileProblem,
@@ -65,6 +67,35 @@ describe("file checks before sending", () => {
       { id: "next", is_current: false, ends_on: "2028-03-31" },
     ];
     expect(openSessions(years, "2026-12-25").map((s) => s.id)).toEqual(["late", "today", "next"]);
+  });
+});
+
+describe("the API's queue", () => {
+  it("tells a full queue from the upload limit and from a server that is down", () => {
+    expect(busyReason(429, "too many import requests at once: wait for the others to finish")).toBe("tooMany");
+    expect(busyReason(503, "the import is busy: try again in a moment")).toBe("busy");
+    expect(busyReason(429, "too many uploads: at most 20 in an hour, try again later")).toBeNull();
+    expect(busyReason(503, "")).toBeNull();
+    expect(uploadError(429, "too many import requests at once: wait for the others to finish").key).toBe("imp.busy.tooMany");
+    expect(uploadError(503, "the import is busy: try again in a moment").key).toBe("imp.busy.busy");
+    expect(uploadError(413, "Content Too Large").key).toBe("imp.up.tooLarge");
+  });
+});
+
+describe("reading an upload", () => {
+  const stream = (chunks: string[], end = true) =>
+    new ReadableStream<Uint8Array>({
+      start(c) {
+        for (const chunk of chunks) c.enqueue(new TextEncoder().encode(chunk));
+        if (end) c.close();
+      },
+    });
+
+  it("joins the bytes, stops at the limit and gives up on a slow sender", async () => {
+    expect(await readLimited(stream(["ab", "cd"]), 4, 1000)).toEqual(new TextEncoder().encode("abcd"));
+    expect(await readLimited(stream(["ab", "cde"], false), 4, 1000)).toBe("tooLarge");
+    expect(await readLimited(stream(["ab"], false), 4, 20)).toBe("slow");
+    expect(await readLimited(null, 4, 20)).toHaveLength(0);
   });
 });
 

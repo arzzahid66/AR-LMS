@@ -10,6 +10,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { formatCount, formatDateTime } from "@/lib/format";
 import { getT, type Translate } from "@/lib/i18n";
+import type { MessageKey } from "@/messages/en";
 import {
   FILTERS,
   afterSave,
@@ -49,7 +50,7 @@ export function ImportCheck({ initial }: { initial: Report }) {
   const [report, setReport] = useState(initial);
   const [pending, setPending] = useState<Pending>({});
   const [saving, setSaving] = useState(false);
-  const [unsaved, setUnsaved] = useState(false); // the last save did not reach the server
+  const [unsaved, setUnsaved] = useState<MessageKey | null>(null); // why the last save was not made
   const [filter, setFilter] = useState<Filter>("all");
   const [toDecide, setToDecide] = useState<ReadonlySet<number>>(new Set());
   const [page, setPage] = useState(1);
@@ -74,7 +75,7 @@ export function ImportCheck({ initial }: { initial: Report }) {
     if (sending.current || empty(queue.current)) return;
     sending.current = true;
     setSaving(true);
-    setUnsaved(false);
+    setUnsaved(null);
     while (!empty(queue.current)) {
       const sent = queue.current;
       const result = await ask(() => saveImportDecisions(id, sent));
@@ -88,12 +89,12 @@ export function ImportCheck({ initial }: { initial: Report }) {
         keep(left);
         setNotice({ tone: "warn", text: t(result.reason === "unknownRow" ? "imp.refused.unknownRow" : "imp.choicesChanged") });
         if (!dropped) {
-          setUnsaved(true);
+          setUnsaved("imp.unsavedWhy");
           break;
         }
       } else {
         if (result.kind === "gone") setGone(true);
-        else setUnsaved(true);
+        else setUnsaved(result.kind === "busy" ? `imp.busy.${result.why}` : "imp.unsavedWhy");
         break;
       }
     }
@@ -145,6 +146,8 @@ export function ImportCheck({ initial }: { initial: Report }) {
     if (result.kind === "ok") setReport(result.report);
     else if (result.kind === "gone") setGone(true);
     else if (result.kind === "lost") setNotice({ tone: "lost", text: t("imp.lost") });
+    // Turned away before it started: the confirmation stays open, its button is the retry.
+    else if (result.kind === "busy") setNotice({ tone: "warn", text: t(`imp.run.${result.why}`) });
     else if (result.report) {
       if (result.report.status !== "checked") setReport(result.report);
       else if (result.reason === "changed") show(result.report);
@@ -153,7 +156,7 @@ export function ImportCheck({ initial }: { initial: Report }) {
         setNotice({ tone: "warn", text: t(`imp.refused.${result.reason}`) });
       }
     } else setNotice({ tone: "warn", text: t(`imp.refused.${result.reason}`) });
-    setConfirming(false);
+    if (result.kind !== "busy") setConfirming(false);
     setRunning(false);
     busy.current = false;
   };
@@ -166,6 +169,7 @@ export function ImportCheck({ initial }: { initial: Report }) {
     if (result.kind === "gone") setGone(true);
     // Said again in other words, so that the tap is seen to have done something.
     else if (result.kind === "lost") setNotice({ tone: "lost", text: t("imp.lostStill") });
+    else if (result.kind === "busy") setNotice({ tone: "lost", text: t(`imp.busy.${result.why}`) });
     else if (result.kind === "ok") {
       setReport(result.report);
       setNotice(result.report.status === "checked" ? { tone: "warn", text: t("imp.notImported") } : null);
@@ -233,7 +237,7 @@ export function ImportCheck({ initial }: { initial: Report }) {
         {report.hiddenLimited ? <p className="rounded-md bg-warning px-3 py-2 text-sm text-warning-foreground">{t("imp.hiddenLimited")}</p> : null}
         {totals.errors > 0 ? (
           <>
-            <a href={`/admin/students/import/${id}/errors`} download className={buttonVariants({ variant: "outline" })}>
+            <a href={`/admin/students/import/${id}/errors`} className={buttonVariants({ variant: "outline" })}>
               {t("imp.errorsCsv")}
             </a>
             <p className="text-xs text-muted-foreground">{t("imp.errorsCsvHint")}</p>
@@ -261,6 +265,7 @@ export function ImportCheck({ initial }: { initial: Report }) {
 
       {waiting > 0 ? (
         <div role="status" className="sticky bottom-2 z-10 flex flex-col gap-2 rounded-md bg-warning px-3 py-2 text-sm text-warning-foreground shadow">
+          {unsaved && unsaved !== "imp.unsavedWhy" ? <p>{t(unsaved)}</p> : null}
           <p>{unsaved ? t("imp.unsaved", { count: formatCount(waiting) }) : t("imp.savingChoices")}</p>
           {unsaved ? (
             <Button type="button" variant="outline" className="text-foreground" onClick={() => void flush()}>

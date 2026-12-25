@@ -46,14 +46,14 @@ export function ImportUpload({ branches, sessions, currentSession }: { branches:
         headers: { "Content-Type": "text/csv" },
         body: file,
         cache: "no-store",
-        signal: AbortSignal.timeout(90_000),
+        signal: AbortSignal.timeout(150_000),
       });
       const isJson = res.headers.get("content-type")?.startsWith("application/json");
       const body = isJson ? ((await res.json()) as { id?: string; detail?: string }) : null;
       // Stays busy while the check page loads.
       if (res.status === 201 && body?.id) return router.push(`/admin/students/import/${body.id}`);
       // A page instead of an answer means the sign-in ran out.
-      const { key, vars } = uploadError(isJson ? res.status : 401, body?.detail);
+      const { key, vars } = uploadError(res.ok ? 401 : res.status, body?.detail);
       stop(t(key, vars));
     } catch {
       stop(t("imp.up.network"));
