@@ -21,3 +21,26 @@
 **Out of scope:** Excel files, updating existing students, photos, staff import, parent logins, fees import, column mapping by hand.
 
 **Screens (frontend step):** Students → Import: download the template, upload, the check result with filters (errors, duplicates, ready), decisions, download the error rows as CSV, import, summary.
+
+## Backend
+**Verdict:** READY FOR SECURITY. Full API suite in 4 shards: 250 passed, 2 skipped (PDF, no Pango on Windows), 0 failed; ruff, format, mypy clean. Lead: apply migration 0017 to the dev DB and restart `worker` (new cron).
+
+**Files:** `migrations/versions/0017_student_imports.py`; `modules/students/imports.py` (API, bulk write, cleanup), `import_check.py` (parse, rules, duplicates, families); `core/csvfile.py` (CSV safety + off-loop, moved from fees reports); `people.py`/`common.py` (shared INSERTs, bulk `free_numbers`); `worker.py` (cron 02:30); `core/db.py` (`hide_parameters=True`, app-wide); `openapi.json` + TS client; `tests/test_student_import.py`.
+
+**Table:** `student_imports` (RLS forced, composite FKs, stamped, NOT in audit_log; rows NULL once not `checked`, by CHECK; one `imported` per file hash per school).
+
+**API** (`/api/v1/students/imports`, permission `students.manage` in the import's branch, else 404; module `students`; `no-store`):
+- `GET /template.csv`; `GET ""` (latest 20); `GET /{id}` (check recomputed); `GET /{id}/errors.csv`; `DELETE /{id}` (discard)
+- `POST ?branch_id&session_id`: body = the CSV bytes (not multipart). 413 > 2 MB (enforced while reading), 408 > 30 s, 422 bad file, 409 file already imported. Replaces the caller's open upload for that branch + session.
+- `PUT /{id}/decisions` `{decisions:[{row_no, duplicate?: "skip"|"new"|null, join_family?: bool|null}]}`
+- `POST /{id}/run` `{token}`: all or nothing. 409 if anything shown has changed (GET again: the row says why), a duplicate is undecided, or nothing to import. Repeat calls return the same summary.
+
+**Frontend:** Students -> Import. Next server actions cap bodies at 1 MB by default: use a route handler or raise `bodySizeLimit`; check 2 MB in the browser; send the bytes unchanged. Filter `rows` by `status`; translate by `issues[].code` + `column`. Show `matches` (`visible:false` = no details), `family.suggestion` + join choice. Every duplicate needs a decision. Offer "download error rows" BEFORE import (rows are cleared after). Always send the latest `token`. Tell users: keep phone/CNIC dashes (Excel drops leading zeros), dates `YYYY-MM-DD` or `DD/MM/YYYY`.
+
+**Assumptions:** phone/CNIC/relation rules = web form; guardian name splits at first space; class + section both or neither; any session of the school may be chosen; one guardian per row; duplicates list capped at 10 per row; a family number not yet in the school is kept as that new family's number.
+
+**Security, look at:** branch user learns that a hidden student/family matches (and can probe by name + phone / CNIC); body is read inside the request transaction (30 s cap); no rate limit; Postgres server log DETAIL and backups/WAL can still hold values; worker reuses `fee_check_school_ids()`; bulk path re-states capacity/roll/family-visibility rules of `people.py`.
+
+**Known gaps:** not exercised through PgBouncer or a browser; no feature flag of its own (module `students` only); `students_cap` is not enforced (by the form either); XLSX, updates, 2nd guardian out of scope.
+
+**Test:** `make test-api`; alone: `pytest tests/test_student_import.py`. 2,000 rows (PC shared): check 0.4-1.1 s; import 4.7-8.6 s usually, one 14.5 s outlier under load; longest event-loop stall 0.15 s.

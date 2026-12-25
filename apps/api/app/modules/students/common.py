@@ -1,7 +1,7 @@
 """Helpers shared by the students module (academics, staff, people): branch scope, current
 session, per-school number sequences, constraint -> 409 mapping."""
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from typing import Any
 from uuid import UUID
@@ -44,38 +44,52 @@ async def current_session_id(db: CurrentTenantDB) -> UUID:
     return UUID(str(sid))
 
 
-async def next_number(db: CurrentTenantDB, key: str, prefix: str, width: int = 6) -> str:
-    """Next per-school number such as STU-000123 (row-locked counter, gaps are fine)."""
-    n = (
-        await db.session.execute(
-            text(
-                "INSERT INTO number_sequences (key, last_value) VALUES (:k, 1)"
-                " ON CONFLICT (tenant_id, key)"
-                " DO UPDATE SET last_value = number_sequences.last_value + 1"
-                " RETURNING last_value"
-            ),
-            {"k": key},
-        )
-    ).scalar_one()
-    return f"{prefix}-{n:0{width}d}"
-
-
 _TAKEN = {
-    "students": "SELECT 1 FROM students WHERE admission_no = :v",
-    "staff": "SELECT 1 FROM staff WHERE employee_no = :v",
-    "families": "SELECT 1 FROM families WHERE family_no = :v",
+    "students": "SELECT admission_no FROM students WHERE admission_no = ANY(:v)",
+    "staff": "SELECT employee_no FROM staff WHERE employee_no = ANY(:v)",
+    "families": "SELECT family_no FROM families WHERE family_no = ANY(:v)",
 }
+
+
+async def free_numbers(
+    db: CurrentTenantDB,
+    key: str,
+    prefix: str,
+    table: str,
+    count: int,
+    width: int = 6,
+    avoid: Collection[str] = (),
+) -> list[str]:
+    """`count` new per-school numbers such as STU-000123 (row-locked counter, gaps are fine),
+    skipping numbers someone already typed in by hand, and those in `avoid`."""
+    out: list[str] = []
+    for _ in range(50):
+        need = count - len(out)
+        if need <= 0:
+            return out
+        last = (
+            await db.session.execute(
+                text(
+                    "INSERT INTO number_sequences (key, last_value) VALUES (:k, :n)"
+                    " ON CONFLICT (tenant_id, key)"
+                    " DO UPDATE SET last_value = number_sequences.last_value + :n"
+                    " RETURNING last_value"
+                ),
+                {"k": key, "n": need},
+            )
+        ).scalar_one()
+        candidates = [f"{prefix}-{n:0{width}d}" for n in range(last - need + 1, last + 1)]
+        taken = set((await db.session.execute(text(_TAKEN[table]), {"v": candidates})).scalars())
+        out += [c for c in candidates if c not in taken and c not in avoid]
+    if len(out) >= count:
+        return out
+    raise HTTPException(status_code=409, detail="could not allocate a number")
 
 
 async def free_number(
     db: CurrentTenantDB, key: str, prefix: str, table: str, width: int = 6
 ) -> str:
-    """Like next_number, but skips numbers someone already typed in by hand."""
-    for _ in range(50):
-        candidate = await next_number(db, key, prefix, width)
-        if (await db.session.execute(text(_TAKEN[table]), {"v": candidate})).first() is None:
-            return candidate
-    raise HTTPException(status_code=409, detail="could not allocate a number")
+    return (await free_numbers(db, key, prefix, table, 1, width))[0]
 
 
 async def update_row(

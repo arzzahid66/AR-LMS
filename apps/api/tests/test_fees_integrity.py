@@ -542,7 +542,7 @@ async def test_worker_and_cli(
 ) -> None:
     a = two_schools[0]
     await setup_fees(client, owner_engine, a)
-    [job] = WorkerSettings.cron_jobs
+    [job] = [j for j in WorkerSettings.cron_jobs if "fee_integrity_check" in j.name]
     assert (job.hour, job.minute, str(WorkerSettings.timezone)) == (2, 0, "Asia/Karachi")
     assert (await fee_integrity_check({"engine": app_engine}))["ok"] >= 1
     for school in (a.host, str(a.id)):

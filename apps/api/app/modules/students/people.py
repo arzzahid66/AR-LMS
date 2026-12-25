@@ -41,6 +41,34 @@ STUDENT_CONFLICTS = {
 }
 
 
+# Shared with the CSV import (imports.py): both write a student the same way. `id` NULL = generated.
+INSERT_FAMILY = (
+    "INSERT INTO families (id, family_no, primary_phone, address)"
+    " VALUES (coalesce(CAST(:id AS uuid), uuidv7()), :no, :phone, :address)"
+)
+INSERT_GUARDIAN = (
+    "INSERT INTO guardians (id, family_id, first_name, last_name, relation, phone, cnic, email)"
+    " VALUES (coalesce(CAST(:id AS uuid), uuidv7()), :family_id, :first_name, :last_name,"
+    " :relation, :phone, :cnic, :email)"
+)
+INSERT_STUDENT = (
+    "INSERT INTO students (id, branch_id, admission_no, family_id, first_name, last_name, dob,"
+    " gender, form_b_no, blood_group, religion, nationality, admitted_on, medical_notes,"
+    " emergency_name, emergency_phone) VALUES (coalesce(CAST(:id AS uuid), uuidv7()),"
+    " :branch_id, :admission_no, :family_id, :first_name, :last_name, :dob, :gender, :form_b_no,"
+    " :blood_group, :religion, :nationality, :admitted_on, :medical_notes, :emergency_name,"
+    " :emergency_phone)"
+)
+INSERT_LINK = (
+    "INSERT INTO student_guardians (student_id, guardian_id, is_primary)"
+    " VALUES (:student_id, :guardian_id, :is_primary)"
+)
+INSERT_ENROLLMENT = (
+    "INSERT INTO enrollments (student_id, session_id, section_id, roll_no)"
+    " VALUES (:student_id, :session_id, :section_id, :roll_no)"
+)
+
+
 class GuardianIn(BaseModel):
     first_name: str = Field(min_length=1, max_length=100)
     last_name: str | None = Field(default=None, max_length=100)
@@ -535,11 +563,13 @@ async def _enroll(
     with conflicts(STUDENT_CONFLICTS):
         if current is None:
             await s.execute(
-                text(
-                    "INSERT INTO enrollments (student_id, session_id, section_id, roll_no)"
-                    " VALUES (:s, :a, :sec, :roll)"
-                ),
-                {"s": student_id, "a": session_id, "sec": section_id, "roll": roll_no},
+                text(INSERT_ENROLLMENT),
+                {
+                    "student_id": student_id,
+                    "session_id": session_id,
+                    "section_id": section_id,
+                    "roll_no": roll_no,
+                },
             )
         else:
             await s.execute(
@@ -556,20 +586,13 @@ async def _add_guardian(
 ) -> UUID:
     gid = (
         await db.session.execute(
-            text(
-                "INSERT INTO guardians (family_id, first_name, last_name, relation, phone, cnic,"
-                " email) VALUES (:f, :first_name, :last_name, :relation, :phone, :cnic, :email)"
-                " RETURNING id"
-            ),
-            {"f": family_id, **g.model_dump(exclude={"is_primary"})},
+            text(INSERT_GUARDIAN + " RETURNING id"),
+            {"id": None, "family_id": family_id, **g.model_dump(exclude={"is_primary"})},
         )
     ).scalar_one()
     await db.session.execute(
-        text(
-            "INSERT INTO student_guardians (student_id, guardian_id, is_primary)"
-            " VALUES (:s, :g, :p)"
-        ),
-        {"s": student_id, "g": gid, "p": g.is_primary},
+        text(INSERT_LINK),
+        {"student_id": student_id, "guardian_id": gid, "is_primary": g.is_primary},
     )
     return UUID(str(gid))
 
@@ -621,11 +644,8 @@ async def create_student(
         family_no = await free_number(db, "family", "FAM", "families", 5)
         family_id = (
             await s.execute(
-                text(
-                    "INSERT INTO families (family_no, primary_phone, address)"
-                    " VALUES (:no, :phone, :address) RETURNING id"
-                ),
-                {"no": family_no, "phone": lead.phone, "address": body.family_address},
+                text(INSERT_FAMILY + " RETURNING id"),
+                {"id": None, "no": family_no, "phone": lead.phone, "address": body.family_address},
             )
         ).scalar_one()
 
@@ -634,17 +654,10 @@ async def create_student(
     with conflicts(STUDENT_CONFLICTS):
         student_id = (
             await s.execute(
-                text(
-                    "INSERT INTO students (branch_id, admission_no, family_id, first_name,"
-                    " last_name, dob, gender, form_b_no, blood_group, religion, nationality,"
-                    " admitted_on, medical_notes, emergency_name, emergency_phone)"
-                    " VALUES (:branch_id, :admission_no, :family_id, :first_name, :last_name,"
-                    " :dob, :gender, :form_b_no, :blood_group, :religion, :nationality,"
-                    " :admitted_on, :medical_notes, :emergency_name, :emergency_phone)"
-                    " RETURNING id"
-                ),
+                text(INSERT_STUDENT + " RETURNING id"),
                 {
                     **fields,
+                    "id": None,
                     "branch_id": branch_id,
                     "admission_no": admission_no,
                     "family_id": family_id,
@@ -657,11 +670,8 @@ async def create_student(
         primary_seen = primary_seen or g.is_primary
     for gid in existing_guardians:  # siblings share the family's existing guardians
         await s.execute(
-            text(
-                "INSERT INTO student_guardians (student_id, guardian_id, is_primary)"
-                " VALUES (:s, :g, false)"
-            ),
-            {"s": student_id, "g": gid},
+            text(INSERT_LINK),
+            {"student_id": student_id, "guardian_id": gid, "is_primary": False},
         )
     if not primary_seen:
         await s.execute(

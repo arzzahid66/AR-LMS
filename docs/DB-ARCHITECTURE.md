@@ -165,6 +165,7 @@ All tables below also have `tenant_id` (PK prefix) + audit columns.
 | `enrollments` | id, student_id, session_id, section_id, roll_no, status (enrolled/promoted/left) | **one row per student per session**: promotion = new row, history kept |
 | `staff` | id, user_id, branch_id, employee_no, name, designation, cnic, phone, joined_on, status, shift_start, shift_end, salary_type | |
 | `duplicate_candidates` | entity (student/guardian), a_id, b_id, score, status | import de-dupe queue |
+| `student_imports` | id, branch_id, session_id, status, file_sha256, row_count, rows (jsonb, cleared when finished or after 7 days), decisions, summary | CSV import staging; not copied to audit_log (migration 0017) |
 
 ### 6.4 Attendance
 | Table | Columns | Notes |
