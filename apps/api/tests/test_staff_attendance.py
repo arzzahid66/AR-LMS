@@ -11,6 +11,7 @@ from uuid import UUID
 import httpx
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.conftest import TEST_USER_ID, School, set_context
@@ -503,3 +504,125 @@ async def test_today_is_the_schools_date(
     await zone("Etc/GMT+12")
     await _put(client, o, _body(o, _rec(o.bina), day=ahead), 422)
     assert (await _sheet(client, o))["date"] == str(behind)
+
+
+async def test_self_mark_survives_unlinking_the_login(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    o = await _office(owner_engine, two_schools[0])
+    mine = await _staff(
+        owner_engine,
+        o.school,
+        o.school.branch_ids[0],
+        "E9",
+        "Me",
+        user_id=o.school.user_id,
+    )
+
+    async def seen() -> tuple[bool, str]:
+        report = await client.get(f"{S}/report", headers=o.h, params={"branch_id": o.main})
+        person = next(p for p in report.json()["staff"] if p["staff_id"] == mine)
+        line = person["days"][str(o.today)]
+        month = await client.get(f"{S}/members/{mine}", headers=o.h)
+        assert month.json()["days"][0]["self_marked"] == line["self_marked"]
+        csv_file = await client.get(f"{S}/report.csv", headers=o.h, params={"branch_id": o.main})
+        row = next(x for x in csv.reader(io.StringIO(csv_file.text)) if x[0] == "E9")
+        assert row[11] == str(int(line["self_marked"]))
+        return line["self_marked"], line["marked_by_name"]
+
+    await _put(client, o, _body(o, _rec(mine), _rec(o.amir)))
+    assert await seen() == (True, "Me")
+    unlinked = await client.patch(
+        f"/api/v1/students/staff/{mine}", headers=o.h, json={"user_id": None}
+    )
+    assert unlinked.status_code == 200, unlinked.text
+    assert await seen() == (True, "staff")
+    # nor does editing the mark again wash it off
+    await _put(client, o, _body(o, _rec(mine, note="x", version=1)))
+    assert await seen() == (True, "staff")
+
+
+async def test_editable_agrees_with_the_save_around_the_session(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    o = await _office(owner_engine, two_schools[0])
+    start, end = o.today - timedelta(days=30), o.today - timedelta(days=5)
+    await _sql(
+        owner_engine,
+        o.school,
+        "UPDATE academic_sessions SET starts_on = :s, ends_on = :e WHERE is_current",
+        s=start,
+        e=end,
+    )
+
+    async def check(day: date, status: int) -> None:
+        assert (await _sheet(client, o, date=day))["editable"] == (status == 200), day
+        await _put(client, o, _body(o, _rec(o.amir), day=day, reason="r"), status)
+
+    await check(start - timedelta(days=1), 422)
+    await check(start, 200)
+    await check(end + timedelta(days=1), 200)  # between sessions
+    await check(o.today - timedelta(days=1), 200)
+    await check(o.today, 200)
+
+    await _sql(owner_engine, o.school, "UPDATE academic_sessions SET is_current = false")
+    assert not (await _sheet(client, o, date=start))["editable"]
+    await _put(client, o, _body(o, _rec(o.bina), day=start, reason="r"), 409)
+    assert (await _sheet(client, o))["editable"]  # today needs no session
+    await _put(client, o, _body(o, _rec(o.bina)))
+
+
+async def test_nul_text_no_store_and_view_needed_to_save(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    o = await _office(owner_engine, two_schools[0])
+    for body in (
+        _body(o, _rec(o.amir, note="a\x00b")),
+        _body(o, _rec(o.amir), reason="a\x00b"),
+    ):
+        await _put(client, o, body, 422)
+    assert await _audit(owner_engine, o.school) == []
+
+    params = {"branch_id": o.main}
+    saved = await client.put(f"{S}/sheet", headers=o.h, json=_body(o, _rec(o.amir)))
+    for response in (
+        saved,
+        await client.get(f"{S}/sheet", headers=o.h, params=params),
+        await client.get(f"{S}/report", headers=o.h, params=params),
+        await client.get(f"{S}/report.csv", headers=o.h, params=params),
+        await client.get(f"{S}/members/{o.amir}", headers=o.h),
+    ):
+        assert response.status_code == 200, response.text
+        assert response.headers["cache-control"] == "no-store", response.url
+
+    async with owner_engine.begin() as conn:
+        await set_context(conn, o.school.id, TEST_USER_ID)
+        role = await _one(
+            conn, "INSERT INTO roles (key, name) VALUES ('writer', 'Writer') RETURNING id"
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO role_permissions (role_id, permission_key) VALUES (:r, 'staff.manage')"
+            ),
+            {"r": role},
+        )
+        writer = await _user(conn, "writer")
+    r = await client.put(f"{S}/sheet", headers=_h(o.school, writer), json=_body(o, _rec(o.bina)))
+    assert r.status_code == 403, r.text
+
+
+async def test_app_role_cannot_rewrite_who_or_when(
+    client: httpx.AsyncClient,
+    owner_engine: AsyncEngine,
+    app_engine: AsyncEngine,
+    two_schools: tuple[School, School],
+) -> None:
+    o = await _office(owner_engine, two_schools[0])
+    await _put(client, o, _body(o, _rec(o.amir)))
+    for column in ("staff_id", "date", "branch_id", "shift_start", "shift_end", "source"):
+        with pytest.raises(DBAPIError, match="permission denied"):
+            async with app_engine.begin() as conn:
+                await set_context(conn, o.school.id, TEST_USER_ID)
+                await conn.execute(
+                    text(f"UPDATE staff_attendance SET {column} = {column}")  # noqa: S608
+                )

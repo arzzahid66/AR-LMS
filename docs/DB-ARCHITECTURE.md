@@ -170,7 +170,7 @@ All tables below also have `tenant_id` (PK prefix) + audit columns.
 | Table | Columns | Notes |
 |---|---|---|
 | `student_attendance` | enrollment_id, section_id, date, status (P/A/L/LV/HD), source (manual/qr/face/biometric), marked_by, marked_at | `unique(tenant_id, enrollment_id, date)`; `section_id` is the section the mark was made in and is never rewritten (RULES R7.5) |
-| `staff_attendance` | staff_id, branch_id, date, status (P/A/L/LV/HD), check_in, check_out, shift_start, shift_end, late_minutes, note, source (manual), version, marked_by, marked_at | `unique(tenant_id, staff_id, date)`; `branch_id` and the shift are the ones at marking time and are never rewritten; times are the school's wall clock; `version` detects concurrent saves |
+| `staff_attendance` | staff_id, branch_id, date, status (P/A/L/LV/HD), check_in, check_out, shift_start, shift_end, late_minutes, note, source (manual), version, marked_by, marked_at, self_marked | `unique(tenant_id, staff_id, date)`; `branch_id` and the shift are the ones at marking time and are never rewritten; times are the school's wall clock; `version` detects concurrent saves |
 | `leave_requests` | requester (student/staff), from_date, to_date, reason, status, decided_by | |
 | `holidays` / `calendar_events` | date range, type (holiday/exam/meeting/event/sports/other), title | dashboard calendar |
 

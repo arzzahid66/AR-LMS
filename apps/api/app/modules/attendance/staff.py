@@ -2,8 +2,9 @@
 
 Teachers hold attendance.* for their students, so none of these routes accepts it. Branch
 scoped: another branch answers 404. Today is the school's timezone. As with students, only an
-office caller (`academics.manage` in the branch) may change a past day of the current session,
-and must say why; the reason goes to the audit log. A staff member without a row is unmarked,
+office caller (`academics.manage` in the branch) may change a past day, from the start of the
+current session on (also after its end: staff work between sessions), and must say why; the
+reason goes to the audit log. A staff member without a row is unmarked,
 never absent.
 
 A record keeps the branch and the shift it was first marked with, so a later move or shift
@@ -15,7 +16,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Annotated, Any, Self
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import text
 
@@ -28,9 +29,15 @@ from app.modules.attendance.records import OFFICE, Counts, Status
 VIEW = "staff.view"
 MANAGE = "staff.manage"
 
+
+async def _no_store(response: Response) -> None:
+    response.headers.update(NO_STORE)
+
+
 router = APIRouter(
     prefix="/staff",
     tags=["attendance: staff"],
+    dependencies=[Depends(_no_store)],
     responses={
         403: {"model": ApiError, "description": "Permission denied, module off, or past day"},
         404: {"model": ApiError, "description": "Not found (also outside your branches)"},
@@ -207,15 +214,26 @@ async def _rows(db: CurrentTenantDB, access: Access, branch_id: UUID, day: date)
     return [StaffRow(**r._asdict(), worked_minutes=_worked(r.check_in, r.check_out)) for r in rows]
 
 
+async def _session_start(db: CurrentTenantDB) -> date | None:
+    """Past days can be changed from here on; None = no current session, so none can."""
+    start: date | None = (
+        await db.session.execute(text("SELECT starts_on FROM academic_sessions WHERE is_current"))
+    ).scalar_one_or_none()
+    return start
+
+
 async def _sheet(
     db: CurrentTenantDB, access: Access, branch_id: UUID, day: date, today: date
 ) -> StaffSheet:
-    office = day == today or branch_in_scope(access, OFFICE, branch_id)
+    open_day = day == today
+    if not open_day and branch_in_scope(access, OFFICE, branch_id):
+        starts_on = await _session_start(db)
+        open_day = starts_on is not None and day >= starts_on
     return StaffSheet(
         branch_id=branch_id,
         date=day,
         today=today,
-        editable=office and branch_in_scope(access, MANAGE, branch_id),
+        editable=open_day and branch_in_scope(access, MANAGE, branch_id),
         reason_required=day < today,
         staff=await _rows(db, access, branch_id, day),
     )
@@ -241,18 +259,26 @@ async def _check_past(
 ) -> None:
     if not branch_in_scope(access, OFFICE, body.branch_id):
         raise HTTPException(status_code=403, detail="only today's attendance can be changed")
-    starts_on = (
-        await db.session.execute(text("SELECT starts_on FROM academic_sessions WHERE is_current"))
-    ).scalar_one_or_none()
+    starts_on = await _session_start(db)
     if starts_on is None:
         raise HTTPException(status_code=409, detail="no current academic session is set")
     if body.date < starts_on:
-        raise HTTPException(status_code=422, detail="date is outside the current session")
+        raise HTTPException(status_code=422, detail="date is before the current session")
     if reason is None:
         raise HTTPException(status_code=422, detail="give a reason to change a past day")
 
 
-@router.put("/sheet", operation_id="saveStaffAttendanceSheet")
+def _check_text(*values: str | None) -> None:
+    """PostgreSQL cannot store NUL, and its error would carry the text into the server log."""
+    if any("\x00" in v for v in values if v):
+        raise HTTPException(status_code=422, detail="note or reason has a NUL character")
+
+
+@router.put(
+    "/sheet",
+    operation_id="saveStaffAttendanceSheet",
+    dependencies=[guard(VIEW)],  # the answer is the sheet
+)
 async def save_staff_sheet(
     body: StaffSheetSave,
     db: CurrentTenantDB,
@@ -261,10 +287,12 @@ async def save_staff_sheet(
     """Save any of the sheet's staff. A record identical to the stored one is not rewritten;
     a different one is accepted only if its `version` is the stored one, else 409 and nothing
     of the request is saved."""
+    await _branch(db, access, VIEW, body.branch_id)
     await _branch(db, access, MANAGE, body.branch_id)
     today = await _today(db)
     if body.date > today:
         raise HTTPException(status_code=422, detail="date is in the future")
+    _check_text(body.reason, *(r.note for r in body.records))
     reason = (body.reason or "").strip() or None
     if body.date < today:
         await _check_past(db, access, body, reason)
@@ -298,13 +326,18 @@ async def save_staff_sheet(
             text(
                 "INSERT INTO staff_attendance (staff_id, branch_id, date, status, check_in,"
                 " check_out, shift_start, shift_end, late_minutes, note, version, marked_by,"
-                " marked_at) VALUES (:staff_id, :branch, :day, :status, :check_in, :check_out,"
-                " :shift_start, :shift_end, :late, :note, :version, :uid, now())"
+                " marked_at, self_marked)"
+                " VALUES (:staff_id, :branch, :day, :status, :check_in, :check_out,"
+                " :shift_start, :shift_end, :late, :note, :version, :uid, now(),"
+                " coalesce((SELECT user_id = :uid FROM staff WHERE id = :staff_id), false))"
                 " ON CONFLICT (tenant_id, staff_id, date) DO UPDATE SET"
                 "   status = excluded.status, check_in = excluded.check_in,"
                 "   check_out = excluded.check_out, late_minutes = excluded.late_minutes,"
                 "   note = excluded.note, version = excluded.version,"
-                "   marked_by = excluded.marked_by, marked_at = excluded.marked_at"
+                "   marked_by = excluded.marked_by, marked_at = excluded.marked_at,"
+                # the same person editing their own mark again, after unlinking their login
+                "   self_marked = excluded.self_marked OR (staff_attendance.self_marked"
+                "     AND staff_attendance.marked_by = excluded.marked_by)"
                 " WHERE staff_attendance.branch_id = excluded.branch_id"
                 "   AND staff_attendance.version = excluded.version - 1"
                 " RETURNING id"
@@ -359,7 +392,7 @@ async def _report(
                 " s.status = 'active' AND s.branch_id = :b AS here,"
                 " a.date, a.status, a.late_minutes,"
                 " coalesce(m.name, u.username) AS marked_by_name,"
-                " coalesce(a.marked_by = s.user_id, false) AS self_marked"
+                " a.self_marked"
                 " FROM staff s LEFT JOIN staff_attendance a ON a.staff_id = s.id"
                 "   AND a.date BETWEEN :first AND :last AND a.branch_id = :b"
                 " LEFT JOIN users u ON u.id = a.marked_by"
@@ -469,7 +502,6 @@ async def download_staff_report(
 @router.get("/members/{staff_id}", operation_id="getStaffAttendanceMonth")
 async def get_staff_month(
     staff_id: UUID,
-    response: Response,
     db: CurrentTenantDB,
     access: Annotated[Access, guard(VIEW)],
     month: Month = None,
@@ -496,7 +528,7 @@ async def get_staff_month(
                 "SELECT a.date, a.branch_id, a.status, a.check_in, a.check_out,"
                 " a.shift_start, a.shift_end, a.late_minutes, a.note, a.marked_at,"
                 " coalesce(m.name, u.username) AS marked_by_name,"
-                " coalesce(a.marked_by = s.user_id, false) AS self_marked"
+                " a.self_marked"
                 " FROM staff_attendance a JOIN staff s ON s.id = a.staff_id"
                 " LEFT JOIN users u ON u.id = a.marked_by"
                 " LEFT JOIN staff m ON m.user_id = a.marked_by"
@@ -521,7 +553,6 @@ async def get_staff_month(
         member = next((s for s in report.staff if s.staff_id == staff_id), None)
         if member is not None:
             unmarked = member.unmarked_dates
-    response.headers.update(NO_STORE)
     return MemberMonth(
         staff_id=person.id,
         employee_no=person.employee_no,

@@ -24,6 +24,7 @@ def create_engine(database_url: str) -> AsyncEngine:
     return create_async_engine(
         database_url,
         poolclass=NullPool,
+        hide_parameters=True,  # error logs never carry row values (personal data)
         connect_args={
             "timeout": 5,  # connect timeout (seconds)
             "statement_cache_size": 0,

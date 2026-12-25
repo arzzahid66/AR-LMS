@@ -1,26 +1,27 @@
-"""CSV downloads that are safe to open in a spreadsheet, shared by the modules that export."""
+"""CSV files people open in Excel: formula-safe cells, and CPU work off the event loop."""
 
 import csv
 import io
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from decimal import Decimal
+from functools import cache
 
+import anyio
 from fastapi import Response
 
-# str = typed by a person, int = a count, Decimal = an exact amount of ours
-Cell = str | int | Decimal | None
-
+# names and amounts must not stay in the browser cache of a shared office PC
 NO_STORE = {"Cache-Control": "no-store"}
 
-
-class CsvResponse(Response):
-    media_type = "text/csv"
-
+Cell = str | int | Decimal | None  # str = typed by a person, int = a count, Decimal = rupees
 
 FORMULA_STARTS = "=+-@\uff1d\uff0b\uff0d\uff20"  # and their full-width forms
 # categories that show as nothing: spaces, line breaks, controls, format characters
 INVISIBLE = {"Zs", "Zl", "Zp", "Cc", "Cf"}
+
+
+class CsvResponse(Response):
+    media_type = "text/csv"
 
 
 def safe_cell(value: Cell) -> str | int | Decimal:
@@ -49,3 +50,13 @@ def csv_response(
         out.getvalue(),
         headers={"Content-Disposition": f'attachment; filename="{filename}"', **NO_STORE},
     )
+
+
+@cache
+def _workers() -> anyio.CapacityLimiter:
+    return anyio.CapacityLimiter(2)  # more would only compete with the event loop for the GIL
+
+
+async def off_loop[**P, T](func: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """Run heavy Python in a worker thread, so other requests are still answered."""
+    return await anyio.to_thread.run_sync(lambda: func(*args, **kwargs), limiter=_workers())

@@ -6,20 +6,18 @@ with the challan list and the defaulters. A collection date is the school's loca
 today's total. Branch scope is the student's branch, as everywhere in this module.
 """
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 from datetime import date, datetime
 from decimal import Decimal
-from functools import cache
 from typing import Annotated, Any
 from uuid import UUID
 
-import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 from sqlalchemy import text
 
 from app.core.academic import MAX_SESSION_MONTHS, session_too_long
-from app.core.csvfile import NO_STORE, Cell, CsvResponse, csv_response
+from app.core.csvfile import NO_STORE, Cell, CsvResponse, csv_response, off_loop
 from app.core.rbac import Access, guard, not_found
 from app.core.tenancy import CurrentTenantDB
 from app.modules.fees.common import (
@@ -35,7 +33,6 @@ from app.modules.fees.common import (
 )
 
 
-# names and amounts must not stay in the browser cache of a shared office PC
 async def _no_store(response: Response) -> None:
     response.headers.update(NO_STORE)
 
@@ -45,16 +42,6 @@ router = APIRouter(
 )
 
 MAX_DAYS = 366
-
-
-@cache
-def _workers() -> anyio.CapacityLimiter:
-    return anyio.CapacityLimiter(2)  # more would only compete with the event loop for the GIL
-
-
-async def _off_loop[**P, T](func: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
-    """Build large reports in a worker thread, so other requests are still answered."""
-    return await anyio.to_thread.run_sync(lambda: func(*args, **kwargs), limiter=_workers())
 
 
 class CollectionSum(BaseModel):
@@ -417,7 +404,7 @@ async def get_fee_list(
         month_totals=[],
         total=Amounts(),
     )
-    return await _off_loop(_fill_fee_list, head, found.items, students.all())
+    return await off_loop(_fill_fee_list, head, found.items, students.all())
 
 
 def _fill_fee_list(report: FeeList, items: list[ChallanRow], students: Sequence[Any]) -> FeeList:
@@ -483,7 +470,7 @@ async def download_collection_report(
     """Every line of the range, then the net total."""
     params = {**_range(access, date_from, date_to), "lim": None, "off": None}
     rows = (await db.session.execute(text(_PAYMENTS), params)).all()
-    return await _off_loop(_collection_csv, f"collection-{date_from}-to-{date_to}.csv", rows)
+    return await off_loop(_collection_csv, f"collection-{date_from}-to-{date_to}.csv", rows)
 
 
 def _collection_csv(filename: str, rows: Sequence[Any]) -> CsvResponse:
@@ -541,7 +528,7 @@ async def download_fee_list(
 ) -> CsvResponse:
     """Per month: billed, paid, balance, status (empty when not billed)."""
     report = await get_fee_list(db, access, class_id, session_id)
-    return await _off_loop(_fee_list_csv, report)
+    return await off_loop(_fee_list_csv, report)
 
 
 def _fee_list_csv(report: FeeList) -> CsvResponse:

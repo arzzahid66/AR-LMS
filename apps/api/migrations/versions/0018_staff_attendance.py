@@ -50,6 +50,8 @@ def upgrade() -> None:
         sa.Column("version", sa.Integer, server_default="1", nullable=False),
         sa.Column("marked_by", sa.Uuid, nullable=False),
         sa.Column("marked_at", sa.DateTime(timezone=True), nullable=False),
+        # marked by the member's own login, decided when marked: unlinking it later changes nothing
+        sa.Column("self_marked", sa.Boolean, server_default=sa.false(), nullable=False),
         *audit_columns(),
         sa.PrimaryKeyConstraint("tenant_id", "id"),
         _fk("staff_id", "staff"),
@@ -69,7 +71,14 @@ def upgrade() -> None:
     op.create_index(
         "staff_attendance_branch_day", "staff_attendance", ["tenant_id", "branch_id", "date"]
     )
-    tenant_table("staff_attendance", "SELECT", "INSERT", "UPDATE")
+    # who, which day, which branch and which shift are never rewritten
+    tenant_table(
+        "staff_attendance",
+        "SELECT",
+        "INSERT",
+        "UPDATE (status, check_in, check_out, late_minutes, note, version, marked_by,"
+        " marked_at, self_marked)",
+    )
 
 
 def downgrade() -> None:
