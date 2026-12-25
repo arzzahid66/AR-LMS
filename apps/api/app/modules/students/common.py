@@ -10,8 +10,9 @@ from fastapi import HTTPException
 from sqlalchemy import column as sa_column
 from sqlalchemy import table as sa_table
 from sqlalchemy import text, update
-from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import IntegrityError
 
+from app.core.locks import LOCK_WAIT, lock_timeout_as_503
 from app.core.rbac import Access, branch_in_scope, not_found
 from app.core.schemas import ApiError
 from app.core.tenancy import CurrentTenantDB, set_lock_wait
@@ -94,25 +95,14 @@ async def free_numbers(
     return out
 
 
-# a running import holds the school's counters until it commits
-COUNTER_WAIT = "2500ms"
-COUNTER_BUSY = "an import is running, try again in a moment"
-
-
 async def free_number(
     db: CurrentTenantDB, key: str, prefix: str, table: str, width: int = 6
 ) -> str:
-    """One number for a form. It gives up after COUNTER_WAIT (503, the whole request rolls back)
-    instead of holding a database connection for as long as an import runs."""
-    before = await set_lock_wait(db.session, COUNTER_WAIT)
-    try:
+    """One number for a form. A running import holds the school's counters: the wait is short
+    (app/core/locks.py)."""
+    before = await set_lock_wait(db.session, LOCK_WAIT)
+    with lock_timeout_as_503():
         number = (await free_numbers(db, key, prefix, table, 1, width))[0]
-    except DBAPIError as exc:
-        if getattr(exc.orig, "sqlstate", None) != "55P03":  # lock_not_available
-            raise
-        raise HTTPException(
-            status_code=503, detail=COUNTER_BUSY, headers={"Retry-After": "5"}
-        ) from None
     await set_lock_wait(db.session, before)  # later statements wait as before
     return number
 

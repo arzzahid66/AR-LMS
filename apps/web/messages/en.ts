@@ -668,6 +668,8 @@ export const en = {
   "sch.err.dateOrder": "The end date must be after the start date",
   "sch.err.roleName": "Use letters or numbers in the role name",
   "sch.err.unavailable": "We could not reach the school's server. Please try again.",
+  "sch.err.importRunning": "A student import is running. Nothing was saved. Please try again in a moment.",
+  "sch.err.maybeSaved": "The school's server did not answer in time, so this may or may not have been saved. Check before you try again.",
   "sch.err.notFound": "This item no longer exists. Go back and reload the list.",
   "sch.err.forbidden": "You do not have permission to do this.",
   "sch.err.generic": "Something went wrong. Please try again.",
@@ -969,6 +971,7 @@ export const en = {
   "rc.err.pastDay": "Only today's attendance can be changed. Ask the school office to correct an earlier day.",
   "rc.err.markedElsewhere": "A student here was already marked today in their previous section, so nothing was saved. The list is now updated and your other marks are still here. Press Save again.",
   "rc.err.listChanged": "The class list has changed. Reload the page and save again.",
+  "rc.err.noAnswer": "The server did not answer in time, so this may or may not have been saved. What you chose is still on this screen: press Save again.",
   "rc.err.offline": "Could not reach the server. Your marks are still on this screen. Try Save again.",
 
   "fd.backFees": "Back to fees",

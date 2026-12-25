@@ -196,3 +196,69 @@ Screens: `docs/handoffs/screens/m2-import/`
 - Challan and receipt numbers are other counter rows (`challan`, `receipt`): an import does not block them.
 - Still waits, holding a connection: the import's `FOR UPDATE` on the branch's sections. It blocks enrolments there (form with typed admission no and existing family, or moving a student) and other inserts pointing at those sections (attendance marking). Not changed.
 - Import, students, staff, guards and isolation tests: 92 passed, 0 failed (private DB in testdb2); ruff, format, mypy clean.
+
+## QA
+**Verdict: SEND BACK (fss-frontend)** (2026-12-25, code c0a4da7). The import itself passes; other screens misreport while an import runs.
+Own stack with a fresh DB (APIs 8012/8013, web 3210); dev only read (both schools: imports list, template, students 200; at 0018).
+
+**Bugs** (repro: `QA_PSQL=fss-qa9-db` + spec 30; a 2,000-row import running, 10-12 s on a fresh school)
+- **Q1 high (frontend, `lib/auth/api.ts` TIMEOUT_MS = 5000):** saving a class's attendance shows "Could not reach the server... Try Save again" after 5.2 s, but it IS saved once the import ends. A second press says saved.
+- **Q2 high (same cause):** brother/sister with a typed admission number into a class: "We could not reach the school's server", but the student IS created. Second press: "This admission number is already used." Fix both: longer timeout for writes (longer than an import), or the API refuses these after a short lock wait (fss-backend).
+- **Q3 medium (frontend):** admission during an import: the API says 503 "an import is running, try again in a moment", the screen says "We could not reach the school's server". Typed values are kept, nothing is saved, the next press works.
+- **Q4 low (frontend):** check screen with Urdu guardian names: phone 0345-1717570 shows as "1717570-0345" (desktop) or split (360px). Stored correctly; needs `<bdi>`.
+- Low, owner to decide: a semicolon file only says columns are missing; plain "CSV" from Excel turns Urdu into "????" and the line is "Ready"; a phone that lost its leading zero is accepted; student search names appear in API access logs (older than this slice).
+
+**Passed**
+- Specs 27 (5) and 29 (6, incl. real 429 and 503 on screen): all pass on c0a4da7. Spec 29 on c14a62a: first run 5 passed, 1 failed (my own "1899" vs "1,899").
+- Spec 30 on c0a4da7, last full run: 2 passed (sibling, staff form), 3 failed (Q1, Q2, Q3).
+- API scripts (run on c14a62a; only queue size and lock waits changed since): every imported row equals the file on screens and DB; audit names the user; attendance and challan for an imported student; CNIC / family-number siblings, phone-only question, same file twice, half-existing file, hidden branch match, 40 same names; double press, two users, rights and module removed, section/session closed; 20-uploads limit; rows cleared on import, discard, expiry; no row values in logs. 2,000 rows: check 1.0 s, import 9.6 s, all rows equal the DB.
+- MCP 360px and desktop: check and confirm screens.
+- vitest 183 passed, mock e2e 89 passed (same web code); eslint, tsc clean with specs 29, 30.
+- Full API e2e on a fresh separate stack (c0a4da7, without `QA_PSQL`): 211 passed, 5 failed, 9 skipped, 8 did not run. The 5 failed files (06, 23 paper, 24, 25, auth) rerun: 26 passed, after giving my stack `LOGO_BASE_URL`, one fee check run and `API_CONTAINER` (those 3 failures were my stack).
+- Spec 25 "closed class" test was flaky (my spec): Enter sent while the page was still streaming in, so focus stayed on the body. Added one visibility wait; then 6 of 6 repeats (run cut by my time limit) and the whole file 3 passed; tsc, eslint clean.
+- Spec 06 `:107` stuck on "Signing in..." once in the full run (some 429s in the API log), passed on rerun: cause **not proven**.
+- The 9 skipped: 29 (503) and 30 (5) ran separately (above); account lockout, platform API down and shell API down were **not run**.
+- Import gets slower as the school grows (spec 30: 12 s to 26 s after repeated 2,000-row imports, ~20k students).
+
+**Not tested:** a real Excel program (files were built the way it saves them), real phone, installed PWA, PgBouncer (Security did), more than one API process.
+
+**How to try:** `city-grammar` mein `admin` se login (password `apps/api/scripts/seed_dev.py`). Students -> "Import from a file" -> "Download template", file bhar kar "CSV UTF-8" save karein, "Upload and check", errors dekhein, phir "Import students".
+
+## Frontend (fix Q1-Q4)
+**Verdict:** ready for QA's live run of spec 30. vitest 186/186 (31 files), eslint 0, tsc 0. Nothing was run in a browser (spec 30 only listed: 5 tests).
+- **One helper** `lib/school/write.ts` + `scall` flags the API's 503 "an import is running": every write in students, school, roll-call and staff-attendance actions says "A student import is running. Nothing was saved. Please try again in a moment." (Q3).
+- **Writes wait 20 s** (`writeSignal`); reads stay 5 s (Q1, Q2). No answer now says it may or may not have been saved (students/school: check before trying again; attendance sheets: press Save again). A dropped browser connection on a sheet keeps its old text.
+- **Typed/chosen values kept:** class teacher and class subjects now keep the choice after a refusal; the other forms already did.
+- **Q4:** `Joined` (`<bdi>` per value) on import check rows and the students list; `Fact` wraps its value in `<bdi>` (detail cards).
+- **Spec 30:** each case is "saved" or exactly the import message, with "nothing saved" checked in the data before the second press. New family and sibling must get the message.
+- Fee actions are unchanged (not asked; their routes have no short lock wait).
+- **For backend:** `core/locks.py` still has a `print("WAITED ON:", ...)`, which looks like a debug line.
+
+## Backend (fix Q1, Q2)
+**Verdict: done.** A user write that waits behind a running import now answers 503 after 2.5 s of lock waiting, with `Retry-After: 5`, detail exactly "an import is running, try again in a moment" (as the counter already did), and the whole request rolled back.
+- `app/core/locks.py` (new): the one 55P03 -> 503 mapping, `SHORT_LOCK_WAIT` for routes, `set_lock_wait` underneath. `students/common.py` uses it for the admission counter. No migration, no schema change, import waits and lock modes unchanged.
+- Covered: `saveAttendanceSheet`, `createStudent`, `updateStudent`, `enrollStudent`, `updateSection`, `deleteSection`, `deleteClass`, `setClassTeacher`, `updateAcademicSession` (rename).
+- Where admission waits: auto number on the `number_sequences` insert; typed number into a section on the `enrollments` insert (FK check on the section, also with no capacity); a number the file also uses on the `students` insert (unique index). Attendance waits on the section `FOR NO KEY UPDATE`.
+- Checked, do not block: student name edit, add guardian, guardian edit, student status, class level order, new section, branch rename/address (so `updateBranch` has no short wait), set-current session, new staff.
+- One import wait per request: a form past the counters cannot then meet the section locks (the import takes counters first and holds both).
+- Note: on these routes any lock held over 2.5 s gives the same message, also when the holder is not an import.
+- Not covered: the import's own decide/discard/run routes (their waits are unchanged by instruction). Fee writes were checked by code reading only (key-share references, separate counters), not by test.
+- Test: `test_writes_behind_a_running_import_answer_503_and_save_nothing` (a real import held open before commit; 12 writes 503 in under 4 s, nothing stored, each saves or gives its own 409 after release).
+- Run: affected files + guards 132 passed, 0 failed (student import, students, attendance, staff attendance, guards, tenancy, roles, isolation, openapi); ruff, format, mypy clean. Full suite not run.
+
+## Security (Q1-Q4 fix)
+**Verdict: PASS** (no critical/high; one medium follow-up, S16). Read only, nothing run: uncommitted diff, `core/locks.py`, the import's locks, the foreign keys, every write route in students, attendance, fees, `api_v1.py` and `iam.py`.
+- **S16 medium, fss-backend + fss-frontend: one route is missed, `generateChallans`** (`fees/challans.py:360`; insert at `:270`). `fee_challans.section_id` references `sections` (`0010_fees_core.py:125`); that check takes a key-share lock, which does wait for the import's `FOR UPDATE` on the branch's sections. The handoff note "key-share references" is therefore wrong for this route.
+  - Effect: billing an existing class during an import waits for its commit, holding a DB connection, the challan counter and that class's challan rows, so payments for those pupils and other billing runs wait too. The web gives up after 5 s (`fee-desk/actions.ts:123`), but the challans are saved later. Money stays right: one challan per pupil and month, a second press skips them.
+  - Fix: `SHORT_LOCK_WAIT` on this route; in the web `writeSignal` and the "may or may not have been saved" text for it. Add it to the blocked list of the backend test. Before the pilot.
+- **Transaction-local: yes.** `set_config(..., true)` ends with the transaction, so nothing stays on a PgBouncer or pooled connection. `free_number` puts the previous value back.
+- **Same session: yes.** `_short_lock_wait` and the route use the same cached `CurrentTenantDB`, both with function scope.
+- **503 rolls back whole: yes.** The mapping sits inside the tenant transaction, so its error passes through `session.begin()`. The covered routes have no commit, second session, job or message of their own. No deferred constraint on their tables, so no lock wait at commit escapes the mapping.
+- **Order: no change.** Login and module check run first, then the setting (no lock), then the permission guard. The routes check branch and existence before they lock, so 401/403/404 stay as they were. The 503 only says an import (or another long write) is running in the user's own school.
+- **20 s web writes: fine.** The API does not stop when the web gives up, so a longer wait holds no extra DB connection. Covered routes answer after 2.5 s per lock.
+- **Double submit: no new risk.** Buttons stay disabled while saving; both attendance sheets are safe to save again (unchanged rows are skipped, no false conflict). A new student or staff member with an automatic number can still be created twice after a real timeout; the text now says to check first, which is better than before.
+- **Nothing else missed.** The other uncovered writes touch no row or key the import locks. `core/locks.py` has no `print` any more. `<bdi>` output is escaped by React.
+
+## Lead (S16 fix, 2026-12-25)
+- `generateChallans` now takes `SHORT_LOCK_WAIT`; the web waits 20 s and says "A student import is running..." (all fee writes map that 503 through `writeMessage`). Added to the blocked list of the backend test (13 writes).
+- Full API suite before S16: 287 passed, 2 skipped, 0 failed. After S16: import (busy test), fees api/discounts/integrity, guards, openapi pass; vitest 186, eslint, tsc, ruff, mypy clean.

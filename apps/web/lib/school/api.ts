@@ -2,6 +2,7 @@ import "server-only";
 import { unstable_rethrow } from "next/navigation";
 import type { ApiClient, components } from "@fss/api-client";
 import { callWithAuth, signal } from "@/lib/auth/api";
+import { isImportRunning } from "@/lib/school/write";
 
 // Server-side calls for the school admin screens (API mode). Tokens stay in httpOnly cookies; a 401 is
 // refreshed once by callWithAuth, otherwise the browser is sent to login.
@@ -17,7 +18,7 @@ export type SResult<T> =
   | { kind: "forbidden"; detail: string }
   | { kind: "not_found" }
   | { kind: "invalid"; detail: string } // 400 / 409 / 422: the API's message
-  | { kind: "unavailable" };
+  | { kind: "unavailable"; importing?: boolean }; // importing: a write refused by a running student import
 
 type Raw<T> = { data?: T; error?: unknown; response: Response };
 
@@ -37,7 +38,7 @@ export async function scall<T>(run: (client: ApiClient) => Promise<Raw<T>>): Pro
   if (status === 403) return { kind: "forbidden", detail: errorDetail(res.error) };
   if (status === 404) return { kind: "not_found" };
   if (status === 400 || status === 409 || status === 422) return { kind: "invalid", detail: errorDetail(res.error) };
-  return { kind: "unavailable" };
+  return { kind: "unavailable", importing: isImportRunning(status, errorDetail(res.error)) };
 }
 
 /** First readable message from an API error body ({detail: string} or a FastAPI validation list). */

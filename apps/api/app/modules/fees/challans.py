@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from app.core.locks import SHORT_LOCK_WAIT
 from app.core.rbac import Access, guard, not_found
 from app.core.tenancy import CurrentTenantDB
 from app.modules.fees.common import (
@@ -357,7 +358,7 @@ async def preview_challans(
     )
 
 
-@router.post("/generate", operation_id="generateChallans")
+@router.post("/generate", operation_id="generateChallans", dependencies=[SHORT_LOCK_WAIT])
 async def generate_challans(
     body: GenerateRequest, db: CurrentTenantDB, access: Annotated[Access, guard(MANAGE)]
 ) -> Generated:

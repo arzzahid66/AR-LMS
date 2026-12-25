@@ -15,6 +15,7 @@ from sqlalchemy import text
 
 from app.core.academic import MAX_SESSION_MONTHS, session_too_long
 from app.core.flags import enabled_flags
+from app.core.locks import SHORT_LOCK_WAIT
 from app.core.rbac import Access, branch_in_scope, guard, not_found
 from app.core.schemas import TENANT_ERRORS, UNAUTHORIZED, ApiError
 from app.core.tenancy import CurrentTenantDB, PublicTenantDB
@@ -286,7 +287,10 @@ async def create_session(
 
 
 @router.patch(
-    "/academic-sessions/{session_id}", operation_id="updateAcademicSession", responses=DENIED
+    "/academic-sessions/{session_id}",
+    operation_id="updateAcademicSession",
+    dependencies=[SHORT_LOCK_WAIT],
+    responses=DENIED,
 )
 async def update_session(
     session_id: UUID,

@@ -21,6 +21,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from app.core.locks import SHORT_LOCK_WAIT
 from app.core.rbac import Access, branch_in_scope, guard, not_found
 from app.core.schemas import ApiError
 from app.core.tenancy import CurrentTenantDB
@@ -329,7 +330,9 @@ async def get_attendance_sheet(
     return await _sheet(db, access, term, section, day)
 
 
-@router.put("/sections/{section_id}", operation_id="saveAttendanceSheet")
+@router.put(
+    "/sections/{section_id}", operation_id="saveAttendanceSheet", dependencies=[SHORT_LOCK_WAIT]
+)
 async def save_attendance_sheet(
     section_id: UUID,
     body: SheetSave,

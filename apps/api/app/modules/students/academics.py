@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from app.core.locks import SHORT_LOCK_WAIT
 from app.core.rbac import Access, guard, not_found
 from app.core.tenancy import CurrentTenantDB
 from app.modules.students.common import (
@@ -228,7 +229,12 @@ async def update_class(
     return await _class(db, access, class_id)
 
 
-@router.delete("/classes/{class_id}", status_code=204, operation_id="deleteClass")
+@router.delete(
+    "/classes/{class_id}",
+    status_code=204,
+    operation_id="deleteClass",
+    dependencies=[SHORT_LOCK_WAIT],
+)
 async def delete_class(
     class_id: UUID, db: CurrentTenantDB, access: Annotated[Access, guard(MANAGE)]
 ) -> Response:
@@ -335,7 +341,9 @@ async def get_section(
     return await _section(db, access, section_id)
 
 
-@router.patch("/sections/{section_id}", operation_id="updateSection")
+@router.patch(
+    "/sections/{section_id}", operation_id="updateSection", dependencies=[SHORT_LOCK_WAIT]
+)
 async def update_section(
     section_id: UUID,
     body: SectionUpdate,
@@ -354,7 +362,12 @@ async def update_section(
     return await _section(db, access, section_id)
 
 
-@router.delete("/sections/{section_id}", status_code=204, operation_id="deleteSection")
+@router.delete(
+    "/sections/{section_id}",
+    status_code=204,
+    operation_id="deleteSection",
+    dependencies=[SHORT_LOCK_WAIT],
+)
 async def delete_section(
     section_id: UUID, db: CurrentTenantDB, access: Annotated[Access, guard(MANAGE)]
 ) -> Response:
@@ -364,7 +377,11 @@ async def delete_section(
     return Response(status_code=204)
 
 
-@router.put("/sections/{section_id}/class-teacher", operation_id="setClassTeacher")
+@router.put(
+    "/sections/{section_id}/class-teacher",
+    operation_id="setClassTeacher",
+    dependencies=[SHORT_LOCK_WAIT],
+)
 async def set_class_teacher(
     section_id: UUID,
     body: ClassTeacher,

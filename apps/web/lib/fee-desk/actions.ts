@@ -12,6 +12,7 @@ import { feeMessage, writeMessage } from "@/lib/fee-desk/message";
 import { getT } from "@/lib/i18n";
 import { isForwardedAction, isPlatformRequest } from "@/lib/platform/request";
 import { UUID_RE, scall, signal } from "@/lib/school/api";
+import { writeSignal } from "@/lib/school/write";
 import { isApiMode } from "@/lib/tenant";
 
 // Fee server actions (API mode only). The API checks permissions, branch scope, amounts and the ledger
@@ -120,7 +121,7 @@ export async function generateChallans(input: GenerateInput): Promise<GenerateRe
   await requireApiMode();
   const parsed = generateSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: getT()("fd.gen.fill") };
-  const r = await scall((c) => c.POST("/api/v1/fees/challans/generate", { body: parsed.data, signal: signal() }));
+  const r = await scall((c) => c.POST("/api/v1/fees/challans/generate", { body: parsed.data, signal: writeSignal() }));
   if (r.kind !== "ok") return { ok: false, error: writeMessage(r) };
   refresh();
   return { ok: true, created: r.data.created, skipped: r.data.skipped_existing, held: r.data.held_count, total_minor: r.data.total_minor };

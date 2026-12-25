@@ -131,10 +131,10 @@ export function ClassSubjectsForm({ classId, subjects, chosen }: { classId: stri
       <p className="text-sm font-medium">{t("acd.setup.classSubjects")}</p>
       <FormAlert message={state.error} />
       <input type="hidden" name="class_id" value={classId} />
-      <div className="flex flex-wrap gap-2">
+      <div key={state.values?.subject_ids} className="flex flex-wrap gap-2">
         {subjects.map((s) => (
           <label key={s.id} className="flex min-h-11 items-center gap-2 rounded-full border bg-background px-3 text-sm">
-            <input type="checkbox" name="subject_id" value={s.id} defaultChecked={chosen.includes(s.id)} className="size-4" />
+            <input type="checkbox" name="subject_id" value={s.id} defaultChecked={(state.values?.subject_ids?.split(",") ?? chosen).includes(s.id)} className="size-4" />
             {s.name}
           </label>
         ))}
@@ -152,7 +152,7 @@ export function ClassTeacherForm({ sectionId, teachers, current }: { sectionId: 
     <form action={formAction} className="flex flex-col gap-2">
       <FormAlert message={state.error} />
       <input type="hidden" name="section_id" value={sectionId} />
-      <Select id={`ct-${sectionId}`} name="staff_id" label={t("acd.setup.classTeacher")} options={teachers} value={current ?? ""} blank={t("acd.setup.noTeacher")} />
+      <Select id={`ct-${sectionId}`} name="staff_id" label={t("acd.setup.classTeacher")} options={teachers} value={state.values?.staff_id ?? current ?? ""} blank={t("acd.setup.noTeacher")} />
       <SavedNote done={state.done} />
       <Submit pending={pending} label={t("acd.setup.saveTeacher")} busy={t("sch.saving")} />
     </form>

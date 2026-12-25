@@ -6,12 +6,13 @@ import type { AuthFormState } from "@/lib/auth/form-state";
 import { fieldErrors } from "@/lib/auth/schemas";
 import { getT } from "@/lib/i18n";
 import { isForwardedAction, isPlatformRequest } from "@/lib/platform/request";
-import { UUID_RE, scall, signal, type SResult } from "@/lib/school/api";
+import { UUID_RE, scall, type SResult } from "@/lib/school/api";
 import { schoolErrorKey } from "@/lib/school/errors";
 import { roleKeyFromName, submittedPermissions } from "@/lib/school/permissions";
 import { branchSchema, renameRoleSchema, roleSchema, sessionSchema, userSchema } from "@/lib/school/schemas";
 import { generateTempPassword } from "@/lib/school/temp-password";
 import { isApiMode } from "@/lib/tenant";
+import { writeProblemKey, writeSignal } from "@/lib/school/write";
 
 // School admin server actions (API mode only). Every input is validated again here with the same zod
 // rules as the form; the API checks permissions, branch scope and the escalation / last-admin rules and
@@ -33,7 +34,7 @@ async function requireApiMode() {
 /** The API's refusal as a sentence a person can read. */
 function message(r: Exclude<SResult<unknown>, { kind: "ok" }>): string {
   const t = getT();
-  if (r.kind === "unavailable") return t("sch.err.unavailable");
+  if (r.kind === "unavailable") return t(writeProblemKey(r));
   if (r.kind === "not_found") return t("sch.err.notFound");
   const key = schoolErrorKey(r.detail);
   if (key) return t(key);
@@ -63,7 +64,7 @@ export async function createUser(_prev: AuthFormState, formData: FormData): Prom
   const branchId = asId(raw.branch_id);
   const temporary_password = generateTempPassword(username);
   const created = await scall((c) =>
-    c.POST("/api/v1/users", { body: { username, temporary_password, email: email || null, phone: phone || null }, signal: signal() }),
+    c.POST("/api/v1/users", { body: { username, temporary_password, email: email || null, phone: phone || null }, signal: writeSignal() }),
   );
   if (created.kind !== "ok") return failure(created, raw);
 
@@ -73,7 +74,7 @@ export async function createUser(_prev: AuthFormState, formData: FormData): Prom
       c.POST("/api/v1/users/{user_id}/roles", {
         params: { path: { user_id: created.data.id } },
         body: { role_id: roleId, branch_id: branchId },
-        signal: signal(),
+        signal: writeSignal(),
       }),
     );
     if (assigned.kind !== "ok") roleError = message(assigned);
@@ -90,8 +91,8 @@ export async function setUserStatus(_prev: AuthFormState, formData: FormData): P
   if (!id) return { error: getT()("sch.err.generic") };
   const r = await scall((c) =>
     enable
-      ? c.POST("/api/v1/users/{user_id}/enable", { params: { path: { user_id: id } }, signal: signal() })
-      : c.POST("/api/v1/users/{user_id}/disable", { params: { path: { user_id: id } }, signal: signal() }),
+      ? c.POST("/api/v1/users/{user_id}/enable", { params: { path: { user_id: id } }, signal: writeSignal() })
+      : c.POST("/api/v1/users/{user_id}/disable", { params: { path: { user_id: id } }, signal: writeSignal() }),
   );
   return r.kind === "ok" ? done() : failure(r);
 }
@@ -107,7 +108,7 @@ export async function assignRole(_prev: AuthFormState, formData: FormData): Prom
     c.POST("/api/v1/users/{user_id}/roles", {
       params: { path: { user_id: userId } },
       body: { role_id: roleId, branch_id: branchId },
-      signal: signal(),
+      signal: writeSignal(),
     }),
   );
   return r.kind === "ok" ? done() : failure(r);
@@ -121,7 +122,7 @@ export async function removeRole(_prev: AuthFormState, formData: FormData): Prom
   const r = await scall((c) =>
     c.DELETE("/api/v1/users/{user_id}/roles/{assignment_id}", {
       params: { path: { user_id: userId, assignment_id: assignmentId } },
-      signal: signal(),
+      signal: writeSignal(),
     }),
   );
   return r.kind === "ok" ? done() : failure(r);
@@ -137,7 +138,7 @@ export async function createRole(_prev: AuthFormState, formData: FormData): Prom
   if (!parsed.success) return { fields: fieldErrors(parsed.error), values: raw };
   const key = roleKeyFromName(parsed.data.name);
   if (!key) return { fields: { name: t("sch.err.roleName") }, values: raw };
-  const r = await scall((c) => c.POST("/api/v1/roles", { body: { key, name: parsed.data.name, permissions: [] }, signal: signal() }));
+  const r = await scall((c) => c.POST("/api/v1/roles", { body: { key, name: parsed.data.name, permissions: [] }, signal: writeSignal() }));
   if (r.kind !== "ok") return failure(r, raw);
   revalidatePath(ROOT, "layout");
   redirect(`${ROOT}/roles/${r.data.id}`); // pick its permissions next
@@ -151,7 +152,7 @@ export async function renameRole(_prev: AuthFormState, formData: FormData): Prom
   const parsed = renameRoleSchema(t).safeParse(raw);
   if (!id) return { error: t("sch.err.generic") };
   if (!parsed.success) return { fields: fieldErrors(parsed.error), values: raw };
-  const r = await scall((c) => c.PATCH("/api/v1/roles/{role_id}", { params: { path: { role_id: id } }, body: { name: parsed.data.name }, signal: signal() }));
+  const r = await scall((c) => c.PATCH("/api/v1/roles/{role_id}", { params: { path: { role_id: id } }, body: { name: parsed.data.name }, signal: writeSignal() }));
   return r.kind === "ok" ? done() : failure(r, raw);
 }
 
@@ -161,7 +162,7 @@ export async function setRolePermissions(_prev: AuthFormState, formData: FormDat
   if (!id) return { error: getT()("sch.err.generic") };
   const permissions = submittedPermissions(formData.getAll("perm"));
   const r = await scall((c) =>
-    c.PUT("/api/v1/roles/{role_id}/permissions", { params: { path: { role_id: id } }, body: { permissions }, signal: signal() }),
+    c.PUT("/api/v1/roles/{role_id}/permissions", { params: { path: { role_id: id } }, body: { permissions }, signal: writeSignal() }),
   );
   return r.kind === "ok" ? done() : failure(r);
 }
@@ -170,7 +171,7 @@ export async function deleteRole(_prev: AuthFormState, formData: FormData): Prom
   await requireApiMode();
   const id = asId(field(formData, "role_id"));
   if (!id) return { error: getT()("sch.err.generic") };
-  const r = await scall((c) => c.DELETE("/api/v1/roles/{role_id}", { params: { path: { role_id: id } }, signal: signal() }));
+  const r = await scall((c) => c.DELETE("/api/v1/roles/{role_id}", { params: { path: { role_id: id } }, signal: writeSignal() }));
   if (r.kind !== "ok") return failure(r);
   revalidatePath(ROOT, "layout");
   redirect(`${ROOT}/roles`);
@@ -184,7 +185,7 @@ export async function createBranch(_prev: AuthFormState, formData: FormData): Pr
   const parsed = branchSchema(getT()).safeParse(raw);
   if (!parsed.success) return { fields: fieldErrors(parsed.error), values: raw };
   const { name, address } = parsed.data;
-  const r = await scall((c) => c.POST("/api/v1/branches", { body: { name, address: address || null }, signal: signal() }));
+  const r = await scall((c) => c.POST("/api/v1/branches", { body: { name, address: address || null }, signal: writeSignal() }));
   return r.kind === "ok" ? done() : failure(r, raw);
 }
 
@@ -198,7 +199,7 @@ export async function updateBranch(_prev: AuthFormState, formData: FormData): Pr
   if (!parsed.success) return { fields: fieldErrors(parsed.error), values: raw };
   const { name, address } = parsed.data;
   // An empty string clears the address (null would mean "leave as is").
-  const r = await scall((c) => c.PATCH("/api/v1/branches/{branch_id}", { params: { path: { branch_id: id } }, body: { name, address }, signal: signal() }));
+  const r = await scall((c) => c.PATCH("/api/v1/branches/{branch_id}", { params: { path: { branch_id: id } }, body: { name, address }, signal: writeSignal() }));
   return r.kind === "ok" ? done() : failure(r, raw);
 }
 
@@ -207,7 +208,7 @@ export async function setBranchActive(_prev: AuthFormState, formData: FormData):
   const id = asId(field(formData, "branch_id"));
   if (!id) return { error: getT()("sch.err.generic") };
   const is_active = field(formData, "active") === "1";
-  const r = await scall((c) => c.PATCH("/api/v1/branches/{branch_id}", { params: { path: { branch_id: id } }, body: { is_active }, signal: signal() }));
+  const r = await scall((c) => c.PATCH("/api/v1/branches/{branch_id}", { params: { path: { branch_id: id } }, body: { is_active }, signal: writeSignal() }));
   return r.kind === "ok" ? done() : failure(r);
 }
 
@@ -221,7 +222,7 @@ export async function createSession(_prev: AuthFormState, formData: FormData): P
   const r = await scall((c) =>
     c.POST("/api/v1/academic-sessions", {
       body: { name: parsed.data.name, starts_on: parsed.data.starts_on, ends_on: parsed.data.ends_on, is_current: formData.get("is_current") === "on" },
-      signal: signal(),
+      signal: writeSignal(),
     }),
   );
   return r.kind === "ok" ? done() : failure(r, raw);
@@ -237,7 +238,7 @@ export async function updateSession(_prev: AuthFormState, formData: FormData): P
   if (!parsed.success) return { fields: fieldErrors(parsed.error), values: raw };
   const { name, starts_on, ends_on } = parsed.data;
   const r = await scall((c) =>
-    c.PATCH("/api/v1/academic-sessions/{session_id}", { params: { path: { session_id: id } }, body: { name, starts_on, ends_on }, signal: signal() }),
+    c.PATCH("/api/v1/academic-sessions/{session_id}", { params: { path: { session_id: id } }, body: { name, starts_on, ends_on }, signal: writeSignal() }),
   );
   return r.kind === "ok" ? done() : failure(r, raw);
 }
@@ -246,6 +247,6 @@ export async function setCurrentSession(_prev: AuthFormState, formData: FormData
   await requireApiMode();
   const id = asId(field(formData, "session_id"));
   if (!id) return { error: getT()("sch.err.generic") };
-  const r = await scall((c) => c.POST("/api/v1/academic-sessions/{session_id}/set-current", { params: { path: { session_id: id } }, signal: signal() }));
+  const r = await scall((c) => c.POST("/api/v1/academic-sessions/{session_id}/set-current", { params: { path: { session_id: id } }, signal: writeSignal() }));
   return r.kind === "ok" ? done() : failure(r);
 }

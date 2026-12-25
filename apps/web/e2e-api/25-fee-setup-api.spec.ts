@@ -102,6 +102,7 @@ test("a closed class has no form; keyboard opens and closes it and keeps what wa
   const summary = classBox(page).locator("summary");
   await expect(summary).toContainText("Fee heads set: 0");
   await expect(classBox(page).locator("input")).toHaveCount(0);
+  await expect(summary).toBeVisible(); // still streaming in: a hidden element cannot take focus
   await summary.focus();
   await page.keyboard.press("Enter");
   await amount(page).fill("1234.56");

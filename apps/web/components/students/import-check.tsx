@@ -5,6 +5,7 @@ import { unstable_rethrow } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ActionButton } from "@/components/school/action-button";
 import { Pill } from "@/components/school/bits";
+import { Joined } from "@/components/students/bits";
 import { Figure, ImportSummary } from "@/components/students/import-bits";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -349,7 +350,7 @@ function RowCard({ row, choice, changed, disabled, onChoose, t }: { row: Row; ch
   const decision = choice?.duplicate ?? row.decision;
   const join = choice?.join_family ?? row.family.join;
   const { suggestion, kind, family_no: familyNo, with_rows: withRows = [] } = row.family;
-  const facts = [row.klass, row.dob, row.guardian, row.phone].filter(Boolean).join(" · ");
+  const facts = [row.klass, row.dob, row.guardian, row.phone].filter(Boolean);
   const others = withRows.slice(0, 10).join(", ");
   return (
     <li className="flex flex-col gap-2 rounded-xl border bg-card p-3 text-sm shadow-sm" data-row={row.n}>
@@ -362,7 +363,11 @@ function RowCard({ row, choice, changed, disabled, onChoose, t }: { row: Row; ch
           <Pill tone={TONE[row.status]}>{t(`imp.status.${row.status}`)}</Pill>
         </span>
       </div>
-      {facts ? <p className="break-words text-xs text-muted-foreground">{facts}</p> : null}
+      {facts.length > 0 ? (
+        <p className="break-words text-xs text-muted-foreground">
+          <Joined parts={facts} />
+        </p>
+      ) : null}
 
       {row.issues.length > 0 ? (
         <ul className="flex flex-col gap-1">

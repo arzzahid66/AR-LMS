@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from app.core.locks import SHORT_LOCK_WAIT
 from app.core.rbac import Access, branch_in_scope, guard, not_found
 from app.core.tenancy import CurrentTenantDB
 from app.modules.students.common import (
@@ -597,7 +598,7 @@ async def _add_guardian(
     return UUID(str(gid))
 
 
-@router.post("", status_code=201, operation_id="createStudent")
+@router.post("", status_code=201, operation_id="createStudent", dependencies=[SHORT_LOCK_WAIT])
 async def create_student(
     body: StudentCreate, db: CurrentTenantDB, access: Annotated[Access, guard(MANAGE)]
 ) -> StudentDetail:
@@ -736,7 +737,7 @@ async def get_student(
     return await _detail(db, access, student_id, VIEW)
 
 
-@item_router.patch("/{student_id}", operation_id="updateStudent")
+@item_router.patch("/{student_id}", operation_id="updateStudent", dependencies=[SHORT_LOCK_WAIT])
 async def update_student(
     student_id: UUID,
     body: StudentUpdate,
@@ -769,7 +770,9 @@ async def set_student_status(
     return await _detail(db, access, student_id, MANAGE)
 
 
-@item_router.put("/{student_id}/enrollment", operation_id="enrollStudent")
+@item_router.put(
+    "/{student_id}/enrollment", operation_id="enrollStudent", dependencies=[SHORT_LOCK_WAIT]
+)
 async def enroll_student(
     student_id: UUID,
     body: EnrollBody,

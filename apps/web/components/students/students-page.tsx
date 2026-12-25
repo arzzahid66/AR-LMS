@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { LoadProblem, NoAccess, PageHeader, RowLink } from "@/components/school/bits";
-import { Avatar, StatusPill, fullName } from "@/components/students/bits";
+import { Avatar, Joined, StatusPill, fullName } from "@/components/students/bits";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { fieldClass } from "@/components/ui/field";
@@ -131,7 +131,7 @@ export async function ApiStudentsPage({ params }: { params: Params }) {
                       <span className="block truncate text-xs text-muted-foreground">
                         {s.admission_no} · {s.class_name ? `${s.class_name}-${s.section_name}` : t("acd.students.notEnrolled")}
                       </span>
-                      {s.guardian_name ? <span className="block truncate text-xs text-muted-foreground">{[s.guardian_name, s.guardian_phone].filter(Boolean).join(" · ")}</span> : null}
+                      {s.guardian_name ? <span className="block truncate text-xs text-muted-foreground"><Joined parts={[s.guardian_name, s.guardian_phone]} /></span> : null}
                     </span>
                     <StatusPill status={s.status} />
                   </span>
@@ -161,7 +161,9 @@ export async function ApiStudentsPage({ params }: { params: Params }) {
                     </td>
                     <td className="px-3 py-1 tabular-nums">{s.admission_no}</td>
                     <td className="px-3 py-1">{s.class_name ? `${s.class_name}-${s.section_name}` : t("acd.students.notEnrolled")}</td>
-                    <td className="px-3 py-1">{[s.guardian_name, s.guardian_phone].filter(Boolean).join(" · ")}</td>
+                    <td className="px-3 py-1">
+                      <Joined parts={[s.guardian_name, s.guardian_phone]} />
+                    </td>
                     <td className="px-3 py-1">
                       <StatusPill status={s.status} />
                     </td>

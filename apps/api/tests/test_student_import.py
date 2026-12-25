@@ -1587,3 +1587,146 @@ async def test_counter_timeout_rolls_back_what_was_already_written(
                 await session.execute(text("SELECT 1"))
         await hold.rollback()
     assert await _one(owner_engine, a, "SELECT count(*) FROM families") == 0
+
+
+# ---------------------------------------------------------------- QA Q1, Q2: forms during an import
+
+
+async def test_writes_behind_a_running_import_answer_503_and_save_nothing(
+    client: httpx.AsyncClient,
+    owner_engine: AsyncEngine,
+    two_schools: tuple[School, School],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A real import, held open after its last write: every lock it takes is in place."""
+    a, _ = two_schools
+    h = _h(a)
+    class_id, section_id = await _setup(client, a)
+    await _one(owner_engine, a, "UPDATE sections SET capacity = NULL")  # no lock of our own
+    await _one(
+        owner_engine,
+        a,
+        "INSERT INTO tenant_modules (tenant_id, module_key, enabled) VALUES "
+        "(:t, 'attendance', true)",
+        t=a.id,
+    )
+    await _one(owner_engine, a, "UPDATE tenant_modules SET enabled = true")
+    fees = "/api/v1/fees"
+    head = await client.post(
+        f"{fees}/heads", headers=h, json={"name": "Tuition", "frequency": "monthly"}
+    )
+    item = {"fee_head_id": head.json()["id"], "amount_minor": 100_000}
+    r = await client.put(f"{fees}/structures/{class_id}", headers=h, json={"items": [item]})
+    assert r.status_code == 200, r.text
+    branch = str(a.branch_ids[0])
+    session_id = await _session_id(owner_engine, a)
+    other = await client.post(f"{S}/sections", headers=h, json={"class_id": class_id, "name": "B"})
+    spare = other.json()["id"]
+    guardian = {"first_name": "G", "relation": "father"}
+    old = (
+        await client.post(
+            S,
+            headers=h,
+            json={"first_name": "Old", "section_id": section_id, "guardians": [guardian]},
+        )
+    ).json()
+    mover = (
+        await client.post(S, headers=h, json={"first_name": "Mover", "guardians": [guardian]})
+    ).json()
+    sheet = (await client.get(f"/api/v1/attendance/sections/{section_id}", headers=h)).json()
+    marks = [{"enrollment_id": r["enrollment_id"], "status": "P"} for r in sheet["students"]]
+    family = old["family"]["id"]
+
+    report = await checked(
+        client, owner_engine, a, kid("New", admission_no="IMP-1", cls="Grade 5", section="A")
+    )
+    holding, release = asyncio.Event(), asyncio.Event()
+    real = imports._write
+
+    async def held(*args: Any) -> Any:
+        summary = await real(*args)
+        holding.set()
+        await release.wait()
+        return summary
+
+    monkeypatch.setattr(imports, "_write", held)
+    running = asyncio.create_task(run(client, a, report))
+    await asyncio.wait_for(holding.wait(), 20)
+
+    def sibling(**extra: str) -> dict[str, Any]:
+        return {"first_name": "Sib", "family_id": family, **extra}
+
+    blocked: list[tuple[str, str, Any]] = [
+        (
+            "PUT",
+            f"/api/v1/attendance/sections/{section_id}",
+            {"date": sheet["date"], "records": marks},
+        ),
+        ("POST", S, {"first_name": "Auto", "guardians": [guardian]}),  # the counter
+        ("POST", S, sibling(admission_no="T-1", section_id=section_id)),  # the section
+        ("POST", S, sibling(admission_no="T-2", section_id=spare)),  # foreign-key check
+        ("POST", S, sibling(admission_no="IMP-1")),  # the unique admission number
+        ("PATCH", f"{S}/{old['id']}", {"admission_no": "IMP-1"}),
+        ("PUT", f"{S}/{mover['id']}/enrollment", {"section_id": spare}),
+        ("PATCH", f"{S}/sections/{spare}", {"name": "C"}),
+        ("PUT", f"{S}/sections/{spare}/class-teacher", {"staff_id": None}),
+        ("DELETE", f"{S}/sections/{spare}", None),
+        ("DELETE", f"{S}/classes/{class_id}", None),
+        ("PATCH", f"/api/v1/academic-sessions/{session_id}", {"name": "Renamed"}),
+        (
+            "POST",  # each challan points at its section
+            f"{fees}/challans/generate",
+            {"class_id": class_id, "period": sheet["date"][:7], "due_date": sheet["date"]},
+        ),
+    ]
+    try:
+        before = await _counts(owner_engine, a)
+        for method, path, payload in blocked:
+            start = time.perf_counter()
+            r = await client.request(method, path, headers=h, json=payload)
+            took = time.perf_counter() - start
+            assert r.status_code == 503 and took < 4, (method, path, payload, r.text, took)
+            assert r.json() == {"detail": "an import is running, try again in a moment"}
+            assert r.headers["retry-after"] == "5"
+
+        # what an import does not hold answers as usual
+        free: list[tuple[str, str, Any]] = [
+            ("PATCH", f"{S}/{old['id']}", {"first_name": "Older"}),
+            ("POST", f"{S}/{old['id']}/guardians", {"first_name": "M", "relation": "mother"}),
+            ("PATCH", f"{S}/guardians/{old['guardians'][0]['id']}", {"first_name": "Gee"}),
+            ("PUT", f"{S}/{mover['id']}/status", {"status": "inactive"}),
+            ("PATCH", f"{S}/classes/{class_id}", {"level_order": 6}),
+            ("POST", f"{S}/sections", {"class_id": class_id, "name": "D"}),
+            ("PATCH", f"/api/v1/branches/{branch}", {"name": "Renamed", "address": "New road"}),
+            ("POST", f"/api/v1/academic-sessions/{session_id}/set-current", None),
+            ("POST", f"{S}/staff", {"name": "T", "branch_id": branch}),
+        ]
+        for method, path, payload in free:
+            start = time.perf_counter()
+            r = await client.request(method, path, headers=h, json=payload)
+            assert r.status_code < 300 and time.perf_counter() - start < 2, (method, path, r.text)
+
+        assert await _counts(owner_engine, a) == (
+            before[0],
+            before[1],
+            before[2] + 1,
+            before[3] + 1,
+            before[4],
+        )  # only the added guardian
+        unsaved = await client.get(f"/api/v1/attendance/sections/{section_id}", headers=h)
+        assert [r["status"] for r in unsaved.json()["students"]] == [
+            r["status"] for r in sheet["students"]
+        ]
+    finally:  # a failed assert must not leave the locks held
+        release.set()
+    assert (await running).status_code == 200
+    now = (await client.get(f"/api/v1/attendance/sections/{section_id}", headers=h)).json()
+    everyone = [{"enrollment_id": r["enrollment_id"], "status": "P"} for r in now["students"]]
+    blocked[0] = (
+        *blocked[0][:2],
+        {"date": now["date"], "records": everyone},
+    )  # with the new pupils
+    for method, path, payload in blocked:
+        r = await client.request(method, path, headers=h, json=payload)
+        # no longer held: saved, or the form's own answer (number taken, section in use)
+        assert r.status_code < 300 or r.status_code == 409, (method, path, r.status_code, r.text)

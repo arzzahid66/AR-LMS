@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { Pill } from "@/components/school/bits";
 import { getT } from "@/lib/i18n";
 
@@ -26,13 +27,25 @@ export function StatusPill({ status }: { status: "active" | "inactive" | "alumni
   return <Pill tone={status === "active" ? "good" : status === "inactive" ? "warn" : "muted"}>{t(`acd.status.${status}`)}</Pill>;
 }
 
+/** "a · b · c" from names and numbers, each kept in its own text direction (Urdu names). Empty ones are left out. */
+export function Joined({ parts }: { parts: (string | null | undefined)[] }) {
+  return parts.filter(Boolean).map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 ? " · " : null}
+      <bdi>{part}</bdi>
+    </Fragment>
+  ));
+}
+
 /** Label/value pair used on detail cards. */
 export function Fact({ label, value }: { label: string; value: string | null | undefined }) {
   if (!value) return null;
   return (
     <div className="min-w-0">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="break-words text-sm font-medium">{value}</dd>
+      <dd className="break-words text-sm font-medium">
+        <bdi>{value}</bdi>
+      </dd>
     </div>
   );
 }
