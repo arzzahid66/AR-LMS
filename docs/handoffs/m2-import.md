@@ -44,3 +44,24 @@
 **Known gaps:** not exercised through PgBouncer or a browser; no feature flag of its own (module `students` only); `students_cap` is not enforced (by the form either); XLSX, updates, 2nd guardian out of scope.
 
 **Test:** `make test-api`; alone: `pytest tests/test_student_import.py`. 2,000 rows (PC shared): check 0.4-1.1 s; import 4.7-8.6 s usually, one 14.5 s outlier under load; longest event-loop stall 0.15 s.
+
+## Frontend
+**Verdict:** READY FOR SECURITY + PWA-MOBILE. eslint and tsc clean; vitest 173/173 (29 files); API-mode e2e on :3210: specs 09, 10, 11, 27 = 18/18 passed (spec 27 = 4).
+
+**Screens** (API mode; `students.manage`; flag: module `students`, no own flag): Students -> "Import from a file" -> `/admin/students/import` (help, template, upload, earlier uploads: Continue / Discard) and `/admin/students/import/[id]` (totals, filters + "To decide", 25 rows a page, decisions, family question, error CSV, confirm, summary).
+
+**Files:** `app/(admin)/admin/students/import/**` (2 pages; route handlers `upload`, `template`, `[id]/errors`); `components/students/import-{pages,upload,check,bits}.tsx`; `lib/students/import{,-actions,-route,.test}.ts`; button in `students-page.tsx`; `imp.*` in `messages/en.ts`; `e2e-api/27-student-import-api.spec.ts`.
+
+**Open locally:** `API_URL=http://127.0.0.1:8000` web, `/login?school=city-grammar`, `admin` / `fss-dev-pass-2026` (not al-noor).
+
+**Security, look at:** upload is a route handler: `Sec-Fetch-Site` same-origin/none, `Origin` host = `Host`, `Content-Type: text/csv` exactly, 2 MB cap while reading, token from httpOnly cookies. Download routes follow the fee CSV route. Report is cut down to the shown fields before it reaches the browser.
+
+**Behaviour:** choices auto-save one request at a time; unsaved ones stay on screen, retry on "online" or "Save now", and block Import. A 409 re-reads the check, says nothing was imported and marks the changed lines. A lost answer on Import offers "Check what happened".
+
+**Assumptions:** column names shown as in the file (not translated); no "skip all duplicates"; family answer defaults to "keep separate"; branch + year lists also need `branches.view` + `sessions.view` (else a plain message); discarded/expired uploads are not listed; unsaved choices are kept in memory only (browser warns on reload/close, not on in-app links).
+
+**Not tested:** a 2,000-row report in a browser (only paging logic, unit test); real Excel files; real phone; "lost answer" on Import itself; slow network. A 1.5 MB body did pass proxy + route to the API (spec 27).
+
+**fss-pwa-mobile, check:** at 360px a long check (scroll, filter chips, pager, radios), the sticky "not saved" banner, file picker on Android (accept `.csv`), CSV downloads in the installed PWA, confirm panel. Weight: each saved choice returns the whole check (with 2,000 rows likely several hundred KB).
+
+**Note:** one tool call (reading Next docs after a wildcard `cd`) was refused by the permission check and was not retried; body-limit docs were therefore not read, behaviour was tested instead.

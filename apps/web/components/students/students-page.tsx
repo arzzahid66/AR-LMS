@@ -51,9 +51,14 @@ export async function ApiStudentsPage({ params }: { params: Params }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <PageHeader title={t("acd.students.title")} description={t("acd.students.desc")} />
         {can(me.permissions, "students.manage") ? (
-          <Link href="/admin/students/new" className={buttonVariants()}>
-            {t("acd.students.add")}
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/admin/students/new" className={buttonVariants()}>
+              {t("acd.students.add")}
+            </Link>
+            <Link href="/admin/students/import" className={buttonVariants({ variant: "outline" })}>
+              {t("imp.open")}
+            </Link>
+          </div>
         ) : null}
       </div>
 
