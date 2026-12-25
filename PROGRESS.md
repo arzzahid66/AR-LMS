@@ -7,11 +7,11 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 ---
 
 ## Current status
-- **Phase:** 1. M1 slices done; demo-sprint cores of M2/M3/M4 done; deferred M4 fee items in progress
-- **Now:** demo sprint + `m4-demo-fixes` READY FOR OWNER (see [docs/demo-sprint.md](docs/demo-sprint.md)). M4 deferred slices `m4-fees-discounts`, `m4-fees-reports`, `m4-fees-pdf` and `m4-fees-integrity` (nightly check, R4.6) all READY FOR OWNER. **Next:** the deferred M2/M3 items, then M5
+- **Phase:** 1. M1 slices done; demo-sprint cores of M2/M3/M4 done; deferred M4 fee items done; rest of M2/M3 in progress
+- **Now:** demo sprint + `m4-demo-fixes` READY FOR OWNER (see [docs/demo-sprint.md](docs/demo-sprint.md)). M4 deferred slices `m4-fees-discounts`, `m4-fees-reports`, `m4-fees-pdf` and `m4-fees-integrity` (nightly check, R4.6) all READY FOR OWNER. M3 `m3-staff-attendance` READY FOR OWNER; M2 `m2-import` READY FOR OWNER. **Next:** rest of M2/M3 (parent logins, attendance notifications, leave, offline attendance, registration wizard, staff profile, teaching assignments), then M5
 - **Owner decisions pending:** (1) may a principal grant/remove the admin role (now yes, R2.3 same level; security L1)? (2) keep login counters (`last_login_at`, `failed_login_count`) out of the `users` audit log? (3) should branch-scoped staff with `users.view` see only their branch's users, and should phones be masked (R8)? (now: whole school, unmasked; `m1-school-ui` security L3)
-- **Branch:** `feature/m4-fees` (holds all four M4 slices) ← `feature/m2-academics` ← `feature/m1-auth` ← `feature/phase-0b-foundation` ← `feature/phase-0a-prototype`; nothing pushed, push needs owner
-- **Blocked on owner:** `git push` + PRs; check that the untracked `.env.example` holds no real secrets before it is committed (agents may not read it)
+- **Branch:** `feature/m2-import` (student import + merged `feature/m3-staff-attendance`) ← `feature/m4-fees` ← `feature/m2-academics` ← `feature/m1-auth` ← `feature/phase-0b-foundation` ← `feature/phase-0a-prototype`. Owner wants every finished phase on GitHub (2026-12-25) and pushes it; up to `m4-fees` is pushed, the last commits of `m2-import` and `m3-staff-attendance` are not
+- **Blocked on owner:** `git push` of the two branches above + PRs; check that the untracked `.env.example` holds no real secrets before it is committed (agents may not read it)
 
 ## Phase checklist
 - [x] Phase 0A: clickable UI prototype approved by owner (2026-12-22)
@@ -30,6 +30,12 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 
 **M4/attendance open items:** per-user limit on CSV downloads (before go-live); deploy: run migration 0012 with the API outside school hours, set `LOGO_BASE_URL` for production, Pango in the image, size the server for class PDFs; DB-level guard on attendance `section_id`; stale role page can restore a removed right (`iam.py`); effect of a branch transfer on reports + store branch on challans/payments; generate does not re-check previewed amounts; defaulters not paged; one class print per school at a time; a closed browser does not stop a PDF render; Urdu names small/light on PDFs; browser Back drops unsaved attendance taps; module `students` off sends office users to `/teacher`; no school theme/branding settings screen yet. **Fee check:** separate `fss_worker` DB role and a private, password-protected Redis before the first live school (security S7, S3); keep the PgBouncer pool well above the number of parallel checks (R1); no way to mark a counter gap as explained (R2); Arq is in maintenance-only mode, review before adding more jobs; late-approved discount wording; `auth unavailable` seen once under heavy load, not reproduced; no alert outside the app.
 
+**Import / staff attendance open items:** `students_cap` is not enforced (block or warn?); on routes with the short lock wait any lock over 2.5 s says "an import is running"; attendance is refused with that message for the seconds an import runs (idea: a weaker section lock); import slows as the school grows (12 → 26 s at ~20,000 students); fee reports may wait for worker threads (not measured); a lone surrogate in any text gives 500 (app-wide); at deploy: proxy body and time limits, DB pool vs. processes × import turns; feature flags for import and staff attendance before the first live school (R9); imported rows in backups (retention); nightly jobs do not catch up after downtime; night shifts across midnight, leaving dates and holidays not supported; out of scope: second guardian, XLSX, updating existing students by file. Specs 11/14 need `PLATFORM_URL` on a private stack.
+
+**Import lows (owner):** semicolon file gets an unclear message; Excel plain "CSV" turns Urdu into "????" and still says Ready; a phone without its leading zero is accepted; searched names are in API access logs.
+
+**Owner questions (M2/M3, 2026-12-25):** night-shift staff needed; staff attendance as its own on/off service (lead: keep with attendance); staff report "only absent/late" filter + desktop table (lead: yes); cap reached: block or warn (lead: warn).
+
 **Owner questions (M4 fees, 2026-12-24):** hide discount reasons from users without `fees.waive`/`fees.approve` (now any `fees.view` user of the branch sees them; lead recommends hiding); a reversal counts under the person who entered it (lead recommends keeping); family slip includes siblings who left with dues, marked "left" (lead choice); only principal/admin approve discounts, never their own request.
 
 **Owner questions:** product name (placeholder `FSS LMS` in `apps/web/lib/platform.ts`); may accountants register students (now yes); may schools read audit history (now no).
@@ -39,6 +45,15 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 ---
 
 ## Log (current milestone)
+
+### 2026-12-25: M2 student import from CSV (`m2-import`)
+- Upload → check every row → confirm → all or nothing, up to 2,000 rows; families matched by CNIC / family number, unsure matches are asked; error file, template, rows deleted after import/discard/expiry; 20 uploads/hour, 60/day. Migration 0017; heavy requests queue (`core/gate.py`); 3 MB body cap app-wide
+- Pipeline: security BLOCK twice (DB connections held by uploads) → fixed, PASS; mobile PASS; QA SEND BACK (forms during an import said "could not reach the server" although saved) → writes now answer in 2.5 s with nothing saved (`core/locks.py`), screens say so; security PASS → qa **READY FOR OWNER** (browser: 6 during a live import, 97 regression, mock 89)
+- Full API suite 287 passed + 2 skipped; vitest 186. 2,000 rows: check 1-2 s, import 8-14 s. Not tested: a real Excel program, real phones, several API processes
+
+### 2026-12-25: M3 staff attendance (`m3-staff-attendance`)
+- Office sheet per branch and day, in/out times, late from the person's shift, nobody marks themselves without a visible "self-marked" note, monthly report + CSV; migration 0018
+- Pipeline: security PASS, mobile PASS, qa **READY FOR OWNER** (47 browser tests; numbers checked by hand). Not tested on a real phone
 
 ### 2026-12-25: M4 nightly fee integrity check (`m4-fees-integrity`)
 - New `worker` process (Arq, 02:00 Asia/Karachi) and `make fee-check`: re-adds every challan, payment, reversal and discount per school, stores the result, never repairs; migrations 0015, 0016. School: banner, "Last checked" line, findings page. Super Admin: status per school, counts only

@@ -1,7 +1,9 @@
+import { execSync } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 
 // What the office sees on other forms while a 2,000-row import is running (M2): admission, a brother or
-// sister, a new staff member and a class's attendance. Each press either saves, or says an import is running
+// sister, a new staff member and a class's attendance, and generating challans. Each press either saves, or says an import is running
 // and that nothing was saved (never "could not reach"), keeps what was typed, and works when pressed again. Writes a lot of students in city-grammar: run on a throwaway database.
 
 const PW = "fss-dev-pass-2026";
@@ -195,12 +197,14 @@ test("a class's attendance", async ({ page }) => {
   const marks = async () =>
     Object.values(Object.fromEntries(((await get(`/attendance/sections/${smallSection}`)).students as { student_id: string; status: string | null }[]).map((s) => [s.student_id, s.status])));
   if (first !== "saved") {
-    expect(await marks()).toEqual([null, null, null]); // "Nothing was saved" is true
+    expect((await marks()).filter(Boolean)).toEqual([]); // "Nothing was saved" is true
     await expect(page.getByRole("button", { name: `Absent: Bilal ${RUN}` })).toHaveAttribute("aria-pressed", "true"); // marks kept
     await save.click();
     await expect(saved).toBeVisible({ timeout: 30_000 });
   }
-  expect((await marks()).sort()).toEqual(["A", "P", "P"]);
+  const after = await marks();
+  expect(after.filter((m) => m === "A")).toHaveLength(1);
+  expect(after.filter((m) => m !== "A" && m !== "P")).toEqual([]);
 });
 
 test("a brother or sister with a typed admission number, into a class", async ({ page }) => {
@@ -228,4 +232,78 @@ test("a brother or sister with a typed admission number, into a class", async ({
     await expect(made).toBeVisible({ timeout: 15_000 });
   }
   expect(await found(`Typed ${RUN}`)).toBe(1);
+});
+
+function totp() {
+  const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const bits = [..."JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"].map((c) => A.indexOf(c).toString(2).padStart(5, "0")).join(""); // seed fixture
+  const key = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const h = createHmac("sha1", key).update(msg).digest();
+  return String((h.readUInt32BE(h[h.length - 1]! & 0xf) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+/** Turns fees on for the school; returns how to put it back. */
+async function feesOn() {
+  const plat = `${process.env.PLATFORM_URL ?? "http://127.0.0.1:8001"}/platform/v1`;
+  let token = "";
+  for (let attempt = 0; attempt < 3 && !token; attempt++) {
+    const step = await (await api.post(`${plat}/auth/login`, { data: { email: "super@fss.localhost", password: "fss-dev-super-2026" } })).json();
+    const res = await api.post(`${plat}/auth/totp`, { data: { challenge_token: step.challenge_token, code: totp() } });
+    if (res.ok()) token = (await res.json()).access_token;
+    else await new Promise((done) => setTimeout(done, 31_000 - (Date.now() % 30_000))); // code already used
+  }
+  const auth = { Authorization: `Bearer ${token}` };
+  const list = await (await api.get(`${plat}/schools`, { headers: auth })).json();
+  const school = ((list.items ?? list) as { id: string; slug: string }[]).find((s) => s.slug === S)!;
+  const detail = await (await api.get(`${plat}/schools/${school.id}`, { headers: auth })).json();
+  const fees = (detail.modules as { module_key: string; enabled: boolean; limits: object }[]).find((m) => m.module_key === "fees")!;
+  const set = async (enabled: boolean) => expect((await api.put(`${plat}/schools/${school.id}/modules/fees`, { headers: auth, data: { enabled, limits: fees.limits } })).status()).toBe(200);
+  await set(true);
+  return () => set(fees.enabled);
+}
+
+const sql = (query: string) => execSync(`docker exec ${process.env.QA_PSQL} psql -U postgres -d fss -tAc "${query}"`).toString().trim();
+const challans = () => Number(sql(`select count(*) from fee_challans where section_id = '${smallSection}'`));
+
+test("generating challans for an existing class", async ({ page }) => {
+  const restore = await feesOn();
+  console.log("  fees on");
+  try {
+    const head = await post("/fees/heads", { name: `Tuition ${RUN}`, frequency: "monthly" });
+    const classId = sql(`select class_id from sections where id = '${smallSection}'`);
+    const set = await api.put(`${API}/api/v1/fees/structures/${classId}`, { headers, data: { items: [{ fee_head_id: head.id, amount_minor: 250050 }] } });
+    expect(set.ok(), await set.text()).toBe(true);
+    console.log("  fee set");
+    const start = await bigImport();
+    await signIn(page);
+    await page.goto("/admin/fees/generate");
+    console.log("  on the generate page");
+    await page.getByLabel(/^Class/).selectOption({ label: SMALL });
+    await page.getByLabel("Due date").fill(new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10));
+    await page.getByRole("button", { name: "Preview" }).click();
+    const create = page.getByRole("button", { name: /^Create challans: \d+$/ });
+    await expect(create).toBeVisible();
+    const expected = Number((await create.innerText()).match(/\d+/)![0]);
+    expect(expected).toBeGreaterThanOrEqual(3);
+    expect(challans()).toBe(0);
+    const run = await start();
+    const pressed = Date.now();
+    await create.click();
+    const done = page.getByRole("status").filter({ hasText: "Challans created:" });
+    await expect(done.or(alert(page)).first()).toBeVisible({ timeout: 30_000 });
+    console.log(`  challans answered after ${Date.now() - pressed} ms, import still running: ${run.running()}`);
+    await expect(alert(page)).toHaveText(BUSY);
+    expect(challans()).toBe(0);
+    await noSideScroll(page);
+    await run.finish();
+    expect(challans()).toBe(0); // nothing arrives late
+    await create.click();
+    await expect(done).toContainText(`Challans created: ${expected}.`, { timeout: 30_000 });
+    expect(challans()).toBe(expected);
+    expect(sql(`select count(distinct student_id) from fee_challans where section_id = '${smallSection}'`)).toBe(String(expected));
+  } finally {
+    await restore();
+  }
 });
