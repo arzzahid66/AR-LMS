@@ -541,6 +541,15 @@ async def test_self_mark_survives_unlinking_the_login(
     await _put(client, o, _body(o, _rec(mine, note="x", version=1)))
     assert await seen() == (True, "staff")
 
+    # nor does unlinking first, marking, and linking again
+    await _sql(owner_engine, o.school, "UPDATE staff_attendance SET self_marked = false")
+    assert await seen() == (False, "staff")
+    linked = await client.patch(
+        f"/api/v1/students/staff/{mine}", headers=o.h, json={"user_id": str(o.school.user_id)}
+    )
+    assert linked.status_code == 200, linked.text
+    assert await seen() == (True, "Me")
+
 
 async def test_editable_agrees_with_the_save_around_the_session(
     client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
