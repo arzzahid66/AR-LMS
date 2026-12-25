@@ -4,7 +4,7 @@
 - **Branch:** feature/m3-staff-attendance (worktree), merged by the lead into feature/m2-import
 - **Feature flag:** module `attendance`
 - **Goal (one line):** the office marks the staff's day in a minute, and the principal sees who is late or absent and a monthly report.
-- **Status:** backend ☑ · security ☐ · frontend ☐ · pwa-mobile ☑ · qa ☐ · owner ☐
+- **Status:** backend ☑ · security ☑ · frontend ☑ · pwa-mobile ☑ · qa ☑ · owner ☐
 
 ## Scope (lead, 2026-12-25)
 1. **Daily sheet** per branch and date (school timezone): active staff, "all present", then change the exceptions: P/A/L/LV/HD, optional check-in and check-out times, optional note. One record per staff member per day. No future dates; joined-on respected; a member who left stays in old reports.
@@ -168,3 +168,23 @@
 
 **Not tested:** real phone and its keyboard, native time pickers, CSV download in the installed PWA.
 Screens: `docs/handoffs/screens/m3-staff-attendance/`
+
+## QA
+**Verdict: READY FOR OWNER** (2026-12-25). No blocking bugs.
+Tested committed code `cff886f` on a separate stack (fresh DB at 0018, seeded; APIs 8012/8013; web 3210), so the import work hot-reloading into dev could not interfere.
+- Specs 26, 09, 10, 11, 12, 13, 14 (staff sheet, students/staff screens, student attendance): 41 passed, 0 failed.
+- New `apps/web/e2e-api/28-staff-attendance-edges-api.spec.ts`: 6 passed. First run 1 passed, 1 failed, 4 not run (my own wrong expected message).
+- Numbers: one month, every status, six people (shift, no shift, Urdu name, joiner, leaver, mover). Hand-computed totals and late minutes equal on report, own month, CSV and database; 32 sheet cells equal the database. 0 failures. (First run 5 failures: my script sent `active` instead of `status`.)
+- Saves: 4 racing saves, one wins; a request with one stale row saves nothing; shift change does not rewrite history; correction keeps the record's shift; past-day reason is in `audit_log`.
+- Roles: principal reads and writes by right; accountant, branch accountant, parent, teacher 403; anonymous 401; read-only cannot save; branch clerk gets 404 on another branch and only own-branch days of a moved person; other school 404/401; attendance off 403; students off: screens' permissions gone, API still answers (accepted by Security).
+- MCP at 360px and desktop with 40 staff: all present, one absent, save = 3 taps; bar with counts and Save stays on screen.
+- Dev: 0018 there is the fixed one (`self_marked`, column grants); sheet, report, CSV answer 200 for both schools (read only).
+
+Usability notes (none blocking, fss-frontend / owner):
+- No search, and no "show only absent / late" view: with 40 staff the principal scrolls to find who is missing. The bar shows counts only.
+- The monthly report is one tall card per person, also on desktop; a table would be quicker to compare.
+- `PATCH /students/staff/{id}` ignores unknown fields with 200 (existing behaviour).
+
+Not tested: real phone and native time pickers, CSV download in the installed PWA, Security S8's order (unlink, mark, link) by hand, the shared full suites (held for the import slice).
+
+**How to try (owner):** school `city-grammar` mein `admin` se login karein (password `apps/api/scripts/seed_dev.py` mein). Attendance -> Staff -> "All present", jo ghair hazir hai us par A dabayein, "Save changes". Late dekhne ke liye pehle Staff screen par shift time set karein, phir "Times and note" mein check-in likhein. "Monthly report" se CSV download karein.

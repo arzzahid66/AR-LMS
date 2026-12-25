@@ -46,7 +46,7 @@
 **Test:** `make test-api`; alone: `pytest tests/test_student_import.py`. 2,000 rows (PC shared): check 0.4-1.1 s; import 4.7-8.6 s usually, one 14.5 s outlier under load; longest event-loop stall 0.15 s.
 
 ## Frontend
-**Verdict:** READY FOR SECURITY + PWA-MOBILE (mobile SEND BACK fixed). eslint and tsc clean; vitest 174/174 (29 files); API-mode e2e on :3210: specs 27, 09, 10, 11 = 19/19 passed (spec 27 = 5).
+**Verdict:** queue answers (429/503) handled; READY FOR SECURITY + QA. vitest 183/183 (30 files), eslint 0, tsc 0. **Spec 27 NOT run after this change: left to QA** (QA's :3210 server runs from the same `.next`, so no build).
 
 **Screens** (API mode; `students.manage`; flag: module `students`, no own flag): Students -> "Import from a file" -> `/admin/students/import` (help, template, upload, earlier uploads: Continue / Discard) and `/admin/students/import/[id]` (totals, filters + "To decide", 25 rows a page, decisions, family question, error CSV, confirm, summary).
 
@@ -68,6 +68,11 @@
 **fss-pwa-mobile, check:** at 360px a long check (scroll, filter chips, pager, radios), the sticky "not saved" banner, file picker on Android (accept `.csv`), CSV downloads in the installed PWA, confirm panel. Weight: each saved choice returns the whole check (with 2,000 rows likely several hundred KB).
 
 **Note:** one tool call (reading Next docs after a wildcard `cd`) was refused by the permission check and was not retried; body-limit docs were therefore not read, behaviour was tested instead.
+
+**Queue change (after S12):** 429 "too many import requests" and 503 "busy" have their own messages (upload-limit 429 unchanged) on page load (retry link), decisions (choices kept, "Save now"), upload, Import (confirmation stays open; "this try did not start and imported nothing"), check again, discard, downloads. API call timeouts 90 s, Import 150 s, browser upload 150 s. Every 413 = "too large".
+**Upload route:** 401 without a session cookie before reading; own 30 s read limit (408), unit-tested with a stream. Whether Next's proxy buffers a slow body before the handler runs is not verified.
+**Download links** no longer have `download`, so a failure returns to the page with a message instead of being saved as a file.
+**QA, please check:** spec 27 (both downloads especially); no spec or manual run has produced a real 429/503 on screen.
 
 ## Security
 **Verdict: BLOCK** (fss-backend: S1, S2, S3 are high; fix S4-S7 in the same pass). No cross-school leak found. Reviewed 820f948 on a private DB behind a throwaway PgBouncer (transaction mode, default pool 20). `[R]` = reproduced, `[C]` = only read in the code.
