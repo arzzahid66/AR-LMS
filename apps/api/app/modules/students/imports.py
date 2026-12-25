@@ -8,18 +8,21 @@ never logged. Permission students.manage, scoped to the import's branch.
 
 import hashlib
 import json
+import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-import anyio
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import text
+from sqlalchemy.exc import StatementError
 from sqlalchemy.ext.asyncio import AsyncEngine
-from starlette.requests import ClientDisconnect
 
+from app.core.body import body_first
 from app.core.csvfile import NO_STORE, CsvResponse, csv_response, off_loop
 from app.core.rbac import Access, guard, not_found
 from app.core.tenancy import CurrentTenantDB, set_job_context
@@ -64,8 +67,15 @@ from app.modules.students.people import (
     StudentFields,
 )
 
+logger = logging.getLogger("app.students.imports")
+
 KEEP = timedelta(days=7)  # an upload nobody imports is cleared after this
-READ_SECONDS = 30  # a slower upload would hold the request's database transaction open
+# checked uploads per user (every one is kept, cleared, in student_imports): each tells the
+# uploader whether a student they cannot see matches, so guessing in bulk must be slow
+UPLOADS_PER_HOUR = 20
+UPLOADS_PER_DAY = 60
+JSON_BYTES = 256 * 1024  # 2,000 decisions are about 110 KB
+ENDED = "this session has ended: choose the current or a coming session"
 CHANGED = "the data changed since the check: nothing was imported, check the rows again"
 
 _EXPIRE = (
@@ -78,7 +88,13 @@ async def _no_store(response: Response) -> None:
     response.headers.update(NO_STORE)
 
 
+def _body_limit(endpoint: str) -> int:
+    return MAX_BYTES if endpoint == "upload_import" else JSON_BYTES
+
+
 router = APIRouter(
+    # the body is read before any database connection is taken (app/core/body.py)
+    route_class=body_first(_body_limit, "the upload is too large: a file can be 2 MB at most"),
     prefix="/imports",
     tags=["students: import"],
     responses=DENIED_RESP,
@@ -134,12 +150,15 @@ class ImportReport(ImportInfo):
     token: str | None  # send back to run: proves the person saw this very result
     totals: Totals | None
     rows: list[ImportRow]
+    # for common names in the file, possible matches in branches the user cannot see are not
+    # listed (says nothing about whether there were any): the head office can check them
+    other_branch_matches_limited: bool = False
 
 
 class RowDecision(BaseModel):
     """Only the fields sent are changed; null takes a decision back."""
 
-    row_no: int
+    row_no: int = Field(ge=2, le=10_000_000)
     duplicate: Literal["skip", "new"] | None = None
     join_family: bool | None = None
 
@@ -245,6 +264,7 @@ async def _snapshot(
             enrolled[p.section_id] = enrolled.get(p.section_id, 0) + 1
         if p.roll_no is not None:
             rolls.setdefault(p.section_id, set()).add(p.roll_no)
+    branches = await all_of("SELECT id FROM branches")
     view = scope_ids(access, VIEW)
     manage = scope_ids(access, MANAGE)
     return Snapshot(
@@ -263,6 +283,7 @@ async def _snapshot(
         rolls=rolls,
         view=None if view is None else set(view),
         manage=None if manage is None else set(manage),
+        hidden_branches=view is not None and any(b.id not in view for b in branches),
     )
 
 
@@ -314,7 +335,13 @@ def _report(imp: Stored, result: Result | None) -> ImportReport:
         )
         for r in result.rows
     ]
-    return ImportReport(**imp.info(), token=_token(result), totals=_totals(result.rows), rows=rows)
+    return ImportReport(
+        **imp.info(),
+        token=_token(result),
+        totals=_totals(result.rows),
+        rows=rows,
+        other_branch_matches_limited=result.limited,
+    )
 
 
 async def _checked(db: CurrentTenantDB, access: Access, imp: Stored) -> Result:
@@ -328,24 +355,56 @@ async def _current_report(db: CurrentTenantDB, access: Access, imp: Stored) -> I
     return await off_loop(_report, imp, await _checked(db, access, imp))
 
 
-async def _read_file(request: Request) -> bytes:
-    """The request body, refused as soon as it passes the size limit."""
-    too_large = HTTPException(status_code=413, detail="the file is larger than 2 MB")
-    declared = request.headers.get("content-length", "")
-    if declared.isdigit() and int(declared) > MAX_BYTES:
-        raise too_large
-    content = bytearray()
+async def _session_is_open(db: CurrentTenantDB, session_id: UUID) -> bool | None:
+    """The current session or one that has not ended (school's day); None = no such session."""
+    row = (
+        await db.session.execute(
+            text(
+                "SELECT is_current OR ends_on >= (now() AT TIME ZONE 'Asia/Karachi')::date AS open"
+                " FROM academic_sessions WHERE id = :id"
+            ),
+            {"id": session_id},
+        )
+    ).first()
+    return None if row is None else bool(row.open)
+
+
+async def _limit_uploads(db: CurrentTenantDB) -> None:
+    """One user's uploads wait for each other (lock until commit), so none slips past."""
+    await db.session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))"),
+        {"k": f"student-import:{db.tenant_id}:{db.user_id}"},
+    )
+    used = (
+        await db.session.execute(
+            text(
+                "SELECT count(*) FILTER (WHERE created_at > now() - interval '1 hour') AS hour,"
+                " count(*) AS day FROM student_imports"
+                " WHERE created_by = :u AND created_at > now() - interval '24 hours'"
+            ),
+            {"u": db.user_id},
+        )
+    ).one()
+    for count, limit, per in (
+        (used.hour, UPLOADS_PER_HOUR, "an hour"),
+        (used.day, UPLOADS_PER_DAY, "a day"),
+    ):
+        if count >= limit:
+            raise HTTPException(
+                status_code=429,
+                detail=f"too many uploads: at most {limit} in {per}, try again later",
+            )
+
+
+@contextmanager
+def _quiet() -> Iterator[None]:
+    """A database error's own text can quote a value from the file: log its code only."""
     try:
-        with anyio.fail_after(READ_SECONDS):
-            async for chunk in request.stream():
-                content += chunk
-                if len(content) > MAX_BYTES:
-                    raise too_large
-    except TimeoutError:
-        raise HTTPException(status_code=408, detail="the upload took too long") from None
-    except ClientDisconnect:
-        raise HTTPException(status_code=400, detail="the upload was cut off") from None
-    return bytes(content)
+        yield
+    except StatementError as exc:
+        code = getattr(exc.orig, "sqlstate", None) or type(exc.orig).__name__
+        logger.error("student import: database error %s", code)
+        raise HTTPException(status_code=500, detail="the import failed") from None
 
 
 @router.get("/template.csv", operation_id="downloadImportTemplate", response_class=CsvResponse)
@@ -380,12 +439,13 @@ async def upload_import(
     )
     if active.first() is None:
         raise not_found("branch")
-    found = await s.execute(
-        text("SELECT 1 FROM academic_sessions WHERE id = :id"), {"id": session_id}
-    )
-    if found.first() is None:
+    open_session = await _session_is_open(db, session_id)
+    if open_session is None:
         raise not_found("academic session")
-    content = await _read_file(request)
+    if not open_session:
+        raise HTTPException(status_code=422, detail=ENDED)
+    await _limit_uploads(db)
+    content = await request.body()  # already read, within MAX_BYTES, by the route class
     try:
         raws = await off_loop(parse_file, content)
     except FileError as exc:
@@ -400,21 +460,22 @@ async def upload_import(
         ),
         {"u": db.user_id, "b": branch_id, "s": session_id},
     )
-    import_id = (
-        await s.execute(
-            text(
-                "INSERT INTO student_imports (branch_id, session_id, file_sha256, row_count,"
-                " rows) VALUES (:b, :s, :h, :n, CAST(:rows AS jsonb)) RETURNING id"
-            ),
-            {
-                "b": branch_id,
-                "s": session_id,
-                "h": digest,
-                "n": len(raws),
-                "rows": json.dumps([{"n": r.n, "v": r.v, "x": r.extra} for r in raws]),
-            },
-        )
-    ).scalar_one()
+    with _quiet():
+        import_id = (
+            await s.execute(
+                text(
+                    "INSERT INTO student_imports (branch_id, session_id, file_sha256, row_count,"
+                    " rows) VALUES (:b, :s, :h, :n, CAST(:rows AS jsonb)) RETURNING id"
+                ),
+                {
+                    "b": branch_id,
+                    "s": session_id,
+                    "h": digest,
+                    "n": len(raws),
+                    "rows": json.dumps([{"n": r.n, "v": r.v, "x": r.extra} for r in raws]),
+                },
+            )
+        ).scalar_one()
     return await _current_report(db, access, await _stored(db, access, import_id))
 
 
@@ -464,25 +525,28 @@ async def decide_import(
     saved = dict(imp.decisions or {})
     for d in body.decisions:
         row = rows.get(d.row_no)
+        if row is None:
+            raise HTTPException(status_code=422, detail=f"row {d.row_no} is not in this file")
         made = dict(saved.get(str(d.row_no), {}))
         if "duplicate" in d.model_fields_set:
-            if d.duplicate and (row is None or not row.matches):
+            if d.duplicate and not row.matches:
                 raise HTTPException(
                     status_code=422, detail=f"row {d.row_no} is not a possible duplicate"
                 )
             made["duplicate"] = d.duplicate
-            made["seen"] = row.seen if row else []
+            made["seen"] = row.seen
         if "join_family" in d.model_fields_set:
-            if d.join_family and (row is None or row.suggest_key is None):
+            if d.join_family and row.suggest_key is None:
                 raise HTTPException(
                     status_code=422, detail=f"row {d.row_no} has no family suggestion"
                 )
-            made["join"] = row.suggest_key if row and d.join_family else None
+            made["join"] = row.suggest_key if d.join_family else None
         saved[str(d.row_no)] = made
-    await db.session.execute(
-        text("UPDATE student_imports SET decisions = CAST(:d AS jsonb) WHERE id = :id"),
-        {"d": json.dumps(saved), "id": imp.id},
-    )
+    with _quiet():
+        await db.session.execute(
+            text("UPDATE student_imports SET decisions = CAST(:d AS jsonb) WHERE id = :id"),
+            {"d": json.dumps(saved), "id": imp.id},
+        )
     imp.decisions = saved
     return await _current_report(db, access, imp)
 
@@ -558,17 +622,19 @@ async def run_import(
     )
     if active.first() is None:
         raise HTTPException(status_code=409, detail=CHANGED)
+    if not await _session_is_open(db, imp.session_id):
+        raise HTTPException(status_code=409, detail=ENDED)
     await _refuse_imported_file(db, imp.file_sha256)
     school = await _snapshot(db, access, imp.branch_id, imp.session_id)
     result = await off_loop(check, imp.raws(), school, imp.decisions or {})
-    if _token(result) != body.token:
+    if await off_loop(_token, result) != body.token:
         raise HTTPException(status_code=409, detail=CHANGED)
     totals = _totals(result.rows)
     if totals.undecided:
         raise HTTPException(status_code=409, detail="decide every possible duplicate first")
     if not totals.to_import:
         raise HTTPException(status_code=409, detail="there is no row to import")
-    with conflicts(dict.fromkeys(STUDENT_CONFLICTS, CHANGED), CHANGED):
+    with _quiet(), conflicts(dict.fromkeys(STUDENT_CONFLICTS, CHANGED), CHANGED):
         summary = await _write(db, imp, school, result.groups, totals)
         await s.execute(
             text(
@@ -724,7 +790,12 @@ async def purge_expired(engine: AsyncEngine) -> int:
         ids = list((await conn.execute(text("SELECT fee_check_school_ids()"))).scalars())
     cleared = 0
     for tenant_id in ids:
-        async with engine.begin() as conn:
-            await set_job_context(conn, tenant_id)
-            cleared += (await conn.execute(text(_EXPIRE))).rowcount
+        try:
+            async with engine.begin() as conn:
+                await set_job_context(conn, tenant_id)
+                cleared += (await conn.execute(text(_EXPIRE))).rowcount
+        except Exception as exc:  # one school's failure must not keep the others' rows
+            logger.error(
+                "student import cleanup failed for school %s (%s)", tenant_id, type(exc).__name__
+            )
     return cleared

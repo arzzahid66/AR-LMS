@@ -62,6 +62,7 @@ export function ImportCheck({ initial }: { initial: Report }) {
   const busy = useRef(false); // a second tap before the button is redrawn must not import twice
   const listTop = useRef<HTMLDivElement>(null);
   const confirmBox = useRef<HTMLDivElement>(null);
+  const noticeBox = useRef<HTMLDivElement>(null);
 
   const keep = (next: Pending) => {
     queue.current = next;
@@ -85,7 +86,7 @@ export function ImportCheck({ initial }: { initial: Report }) {
         const left = result.report.status === "checked" ? stillAsked(queue.current, result.report.rows) : {};
         const dropped = JSON.stringify(left) !== JSON.stringify(queue.current);
         keep(left);
-        setNotice({ tone: "warn", text: t("imp.choicesChanged") });
+        setNotice({ tone: "warn", text: t(result.reason === "unknownRow" ? "imp.refused.unknownRow" : "imp.choicesChanged") });
         if (!dropped) {
           setUnsaved(true);
           break;
@@ -125,6 +126,10 @@ export function ImportCheck({ initial }: { initial: Report }) {
   useEffect(() => {
     if (confirming) confirmBox.current?.scrollIntoView({ block: "nearest" });
   }, [confirming]);
+  // What happened to the import is written above the buttons: bring it onto a small screen.
+  useEffect(() => {
+    noticeBox.current?.scrollIntoView({ block: "nearest" });
+  }, [notice]);
 
   const show = (next: Report) => {
     setNotice({ tone: "warn", text: t("imp.refused.changed"), changed: changedRows(report.rows, next.rows) });
@@ -159,6 +164,8 @@ export function ImportCheck({ initial }: { initial: Report }) {
     setRunning(true);
     const result = await ask(() => reloadImport(id));
     if (result.kind === "gone") setGone(true);
+    // Said again in other words, so that the tap is seen to have done something.
+    else if (result.kind === "lost") setNotice({ tone: "lost", text: t("imp.lostStill") });
     else if (result.kind === "ok") {
       setReport(result.report);
       setNotice(result.report.status === "checked" ? { tone: "warn", text: t("imp.notImported") } : null);
@@ -223,6 +230,7 @@ export function ImportCheck({ initial }: { initial: Report }) {
         <p className="text-sm font-medium" aria-live="polite">
           {t("imp.total.willImport", { count: formatCount(totals.to_import), undecided: formatCount(totals.undecided), skipped: formatCount(totals.skipped) })}
         </p>
+        {report.hiddenLimited ? <p className="rounded-md bg-warning px-3 py-2 text-sm text-warning-foreground">{t("imp.hiddenLimited")}</p> : null}
         {totals.errors > 0 ? (
           <>
             <a href={`/admin/students/import/${id}/errors`} download className={buttonVariants({ variant: "outline" })}>
@@ -265,7 +273,7 @@ export function ImportCheck({ initial }: { initial: Report }) {
       <Card className="flex flex-col gap-3">
         <CardTitle>{t("imp.import")}</CardTitle>
         {notice ? (
-          <div role="alert" className="flex flex-col gap-2 rounded-md bg-warning px-3 py-2 text-sm text-warning-foreground">
+          <div ref={noticeBox} role="alert" className="flex flex-col gap-2 rounded-md bg-warning px-3 py-2 text-sm text-warning-foreground">
             <p>{notice.text}</p>
             {notice.changed && notice.changed.length > 0 ? (
               <p className="break-words">{t("imp.changedRows", { rows: notice.changed.slice(0, 20).join(", "), count: formatCount(notice.changed.length) })}</p>
@@ -374,7 +382,8 @@ function RowCard({ row, choice, changed, disabled, onChoose, t }: { row: Row; ch
                 : m.row_no != null
                   ? t("imp.match.row", { row: String(m.row_no) })
                   : t("imp.match.student", { name: m.name ?? "", no: m.admission_no ?? "" })}
-              <span className="block text-xs text-muted-foreground">{t(`imp.match.${m.reason}`)}</span>
+              {/* "hidden": the API gives no reason for a student this user may not see. */}
+              {m.reason === "hidden" ? null : <span className="block text-xs text-muted-foreground">{t(`imp.match.${m.reason}`)}</span>}
             </li>
           ))}
         </ul>

@@ -2940,6 +2940,11 @@ export interface components {
             id: string;
             /** Imported At */
             imported_at: string | null;
+            /**
+             * Other Branch Matches Limited
+             * @default false
+             */
+            other_branch_matches_limited: boolean;
             /** Row Count */
             row_count: number;
             /** Rows */
@@ -3014,7 +3019,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "name_dob" | "name_phone" | "name_cnic";
+            reason: "name_dob" | "name_phone" | "name_cnic" | "name_family" | "hidden";
             /** Row No */
             row_no?: number | null;
             /**

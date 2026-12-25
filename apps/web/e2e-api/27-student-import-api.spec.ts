@@ -10,6 +10,9 @@ const API = process.env.API_URL ?? "http://127.0.0.1:8000";
 const RUN = Date.now().toString(36);
 const S = "city-grammar";
 const CLASS = `Imp ${RUN}`;
+// Uploads are limited per user (20 an hour): every run signs in as a new office user of its own.
+const OFFICE = `qa-office-${RUN}`;
+const OFFICE_PW = "Office-QA-pass-77!";
 const CNIC = `35202-${String(Date.now()).slice(-7)}-1`;
 const HEADER = "admission_no,first_name,last_name,gender,date_of_birth,admitted_on,class,section,roll_no,guardian_name,relation,phone,cnic,family_no,address";
 
@@ -40,7 +43,18 @@ test.beforeAll(async ({ playwright }) => {
   const klass = await (await api.post(`${API}/api/v1/students/classes`, { headers, data: { name: CLASS, level_order: 1, branch_id } })).json();
   expect((await api.post(`${API}/api/v1/students/sections`, { headers, data: { name: "A", class_id: klass.id } })).ok()).toBe(true);
   await addStudent({ first_name: "Old", last_name: RUN, dob: "2014-01-02" });
+  await addUser(OFFICE, OFFICE_PW, "admin");
 });
+
+async function addUser(username: string, password: string, role: "admin" | "teacher") {
+  const roles = await (await api.get(`${API}/api/v1/roles`, { headers })).json();
+  const user = await (await api.post(`${API}/api/v1/users`, { headers, data: { username, temporary_password: "Temp-QA-pass-12345" } })).json();
+  const role_id = roles.find((r: { key: string }) => r.key === role).id;
+  expect((await api.post(`${API}/api/v1/users/${user.id}/roles`, { headers, data: { role_id, branch_id: null } })).ok()).toBe(true);
+  const first = await (await api.post(`${API}/api/v1/auth/login`, { data: { username, password: "Temp-QA-pass-12345" } })).json();
+  const changed = await api.post(`${API}/api/v1/auth/change-password`, { headers: { Authorization: `Bearer ${first.access_token}` }, data: { current_password: "Temp-QA-pass-12345", new_password: password } });
+  expect(changed.ok()).toBe(true);
+}
 
 test.afterAll(async () => {
   await api.dispose();
@@ -53,7 +67,7 @@ async function addStudent(data: Record<string, unknown>) {
 
 const found = async () => (await (await api.get(`${API}/api/v1/students?q=${RUN}&page_size=50`, { headers })).json()).total as number;
 
-async function signIn(page: Page, username = "admin", password = PW) {
+async function signIn(page: Page, username = OFFICE, password = OFFICE_PW) {
   await page.goto(`/login?school=${S}`);
   await page.getByLabel("Username").fill(username);
   await page.getByLabel("Password", { exact: true }).fill(password);
@@ -169,13 +183,7 @@ test("data changed since the check: nothing is imported; then continue and disca
 test("another website, and a user without the right, cannot import", async ({ page }) => {
   const TEACHER = `qa-imp-${RUN}`;
   const TEACHER_PW = "Teacher-QA-pass-77!";
-  const roles = await (await api.get(`${API}/api/v1/roles`, { headers })).json();
-  const user = await (await api.post(`${API}/api/v1/users`, { headers, data: { username: TEACHER, temporary_password: "Temp-QA-pass-12345" } })).json();
-  const role_id = roles.find((r: { key: string }) => r.key === "teacher").id;
-  expect((await api.post(`${API}/api/v1/users/${user.id}/roles`, { headers, data: { role_id, branch_id: null } })).ok()).toBe(true);
-  const first = await (await api.post(`${API}/api/v1/auth/login`, { data: { username: TEACHER, password: "Temp-QA-pass-12345" } })).json();
-  const changed = await api.post(`${API}/api/v1/auth/change-password`, { headers: { Authorization: `Bearer ${first.access_token}` }, data: { current_password: "Temp-QA-pass-12345", new_password: TEACHER_PW } });
-  expect(changed.ok()).toBe(true);
+  await addUser(TEACHER, TEACHER_PW, "teacher");
   const [branch] = await (await api.get(`${API}/api/v1/branches`, { headers })).json();
   const [session] = await (await api.get(`${API}/api/v1/academic-sessions`, { headers })).json();
   const target = `/admin/students/import/upload?branch_id=${branch.id}&session_id=${session.id}`;
@@ -195,4 +203,95 @@ test("another website, and a user without the right, cannot import", async ({ pa
   expect((await send()).status()).toBe(403);
   const template = await page.request.get("/admin/students/import/template", { maxRedirects: 0 });
   expect(template.status()).toBe(303);
+});
+
+// Every width, then a 360x640 phone with the line dropping around the Import button.
+test("phone: all widths, and a lost connection while importing", async ({ page, context }) => {
+  const shots = "../../docs/handoffs/screens/m2-import";
+  const snap = async (name: string) => {
+    if (process.env.SHOTS) await page.screenshot({ path: `${shots}/${name}.png` });
+  };
+  /** No side scroll and no target under 44px, at each width. */
+  const widths = async (where: string) => {
+    for (const [width, height] of [[360, 640], [390, 844], [768, 1024], [1280, 800]] as const) {
+      await page.setViewportSize({ width, height });
+      const found = await page.evaluate(() => ({
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        small: [...document.querySelectorAll<HTMLElement>("main a[href],main button,main select,main input:not([type=radio]),main label:has(input[type=radio])")]
+          .map((el) => [el.textContent?.trim().slice(0, 30), el.getBoundingClientRect()] as const)
+          .filter(([, r]) => r.height > 0 && (r.height < 43.5 || r.width < 43.5))
+          .map(([name, r]) => `${name} ${Math.round(r.width)}x${Math.round(r.height)}`),
+      }));
+      expect.soft(found, `${where} at ${width}`).toEqual({ overflow: 0, small: [] });
+    }
+    await page.setViewportSize({ width: 360, height: 640 });
+  };
+  const file = (tag: string) =>
+    csv(`${tag}.csv`, [
+      line({ first: `${tag}${RUN}-Muhammad-Abdul-Rehman`, last: `Siddiqui-Chaudhry-${RUN}`, phone: "0300-1234567" }),
+      line({ first: `${tag}${RUN}-Sara`, phone: "0300-1234567" }),
+      line({ first: "Wrong", klass: "No Such Class" }),
+    ]);
+  const toConfirm = async (tag: string) => {
+    await page.goto("/admin/students/import");
+    await upload(page, file(tag));
+    await expect(row(page, 2)).toBeVisible({ timeout: 20_000 });
+    await page.getByRole("button", { name: "Import students: 2" }).click();
+    return page.getByRole("button", { name: "Yes, import now (2)" });
+  };
+  const notice = page.locator("main").getByRole("alert").filter({ hasText: /Nothing can be imported twice|not imported yet/ });
+
+  await signIn(page);
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto("/admin/students/import");
+  await expect(page.getByLabel("CSV file")).toBeVisible();
+  await widths("upload page");
+  await snap("upload-360");
+  let yes = await toConfirm("Lost");
+  await widths("result and confirm step");
+  await yes.evaluate((el) => el.scrollIntoView({ block: "end" }));
+  await snap("confirm-360");
+
+  // 1. No connection when the button is pressed: said on screen, and again when checking without a line.
+  await context.setOffline(true);
+  await yes.click();
+  await expect(notice).toContainText("We do not know if the import finished");
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  await snap("lost-360");
+  const check = page.getByRole("button", { name: "Check what happened" });
+  await check.click();
+  await expect(notice).toContainText("Still no answer");
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  await context.setOffline(false);
+  await check.click();
+  await expect(notice).toContainText("It was not imported yet");
+  await expect(notice).toBeInViewport({ ratio: 1 });
+
+  // 2. The import reaches the server and only the answer is lost.
+  await page.getByRole("button", { name: "Import students: 2" }).click();
+  await page.route("**/admin/students/import/*", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  await page.getByRole("button", { name: "Yes, import now (2)" }).click();
+  await expect(notice).toContainText("We do not know if the import finished", { timeout: 30_000 });
+  await page.unrouteAll();
+  const before = await found();
+  await check.click();
+  const done = page.getByRole("heading", { name: "Students imported: 2" });
+  await expect(done).toBeVisible();
+  await widths("summary");
+  await snap("summary-360");
+  expect(await found()).toBe(before);
+  await page.goto("/admin/students/import");
+  await expect(page.getByLabel("CSV file")).toBeVisible();
+  await widths("earlier uploads");
+  yes = await toConfirm("Open");
+  await page.goto("/admin/students/import");
+  await expect(page.getByLabel("CSV file")).toBeVisible();
+  await widths("earlier uploads with an open one");
+  await snap("earlier-360");
+  await page.getByRole("button", { name: "Discard this upload" }).first().click();
+  await page.getByRole("button", { name: "Confirm" }).click();
 });

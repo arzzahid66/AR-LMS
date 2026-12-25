@@ -61,29 +61,37 @@ async def free_numbers(
     avoid: Collection[str] = (),
 ) -> list[str]:
     """`count` new per-school numbers such as STU-000123 (row-locked counter, gaps are fine),
-    skipping numbers someone already typed in by hand, and those in `avoid`."""
+    skipping numbers someone already typed in by hand, and those in `avoid`. However many were
+    typed ahead of the counter, it walks past them and stays at the last number given out; a
+    single huge typed number moves nothing."""
+    if count <= 0:
+        return []
+    last = (
+        await db.session.execute(
+            text(
+                "INSERT INTO number_sequences (key, last_value) VALUES (:k, 0)"
+                " ON CONFLICT (tenant_id, key)"
+                " DO UPDATE SET last_value = number_sequences.last_value"
+                " RETURNING last_value"
+            ),
+            {"k": key},
+        )
+    ).scalar_one()
     out: list[str] = []
-    for _ in range(50):
-        need = count - len(out)
-        if need <= 0:
-            return out
-        last = (
-            await db.session.execute(
-                text(
-                    "INSERT INTO number_sequences (key, last_value) VALUES (:k, :n)"
-                    " ON CONFLICT (tenant_id, key)"
-                    " DO UPDATE SET last_value = number_sequences.last_value + :n"
-                    " RETURNING last_value"
-                ),
-                {"k": key, "n": need},
-            )
-        ).scalar_one()
-        candidates = [f"{prefix}-{n:0{width}d}" for n in range(last - need + 1, last + 1)]
+    while len(out) < count:  # ends: only finitely many numbers are taken
+        size = count - len(out) + 200
+        candidates = [f"{prefix}-{n:0{width}d}" for n in range(last + 1, last + size + 1)]
         taken = set((await db.session.execute(text(_TAKEN[table]), {"v": candidates})).scalars())
-        out += [c for c in candidates if c not in taken and c not in avoid]
-    if len(out) >= count:
-        return out
-    raise HTTPException(status_code=409, detail="could not allocate a number")
+        for candidate in candidates:
+            last += 1
+            if candidate not in taken and candidate not in avoid:
+                out.append(candidate)
+                if len(out) == count:
+                    break
+    await db.session.execute(
+        text("UPDATE number_sequences SET last_value = :n WHERE key = :k"), {"n": last, "k": key}
+    )
+    return out
 
 
 async def free_number(

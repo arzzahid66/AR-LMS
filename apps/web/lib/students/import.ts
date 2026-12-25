@@ -30,6 +30,8 @@ export type Report = {
   token: string | null;
   totals: S["Totals"] | null;
   summary: S["Summary"] | null;
+  /** Some possible matches in branches the user may not see were left out (very common names). */
+  hiddenLimited: boolean;
   rows: Row[];
 };
 
@@ -41,6 +43,7 @@ export function compactReport(r: S["ImportReport"]): Report {
     token: r.token,
     totals: r.totals,
     summary: r.summary,
+    hiddenLimited: r.other_branch_matches_limited,
     rows: r.rows.map((row) => {
       const v = (column: string) => row.values[column] ?? "";
       return {
@@ -98,6 +101,9 @@ const REASONS: Record<string, MessageKey> = {
   section_full: "imp.why.sectionFull",
   roll_taken: "imp.why.rollTaken",
   family_hidden: "imp.why.familyHidden",
+  family_too_big: "imp.why.familyTooBig",
+  too_many_guardians: "imp.why.tooManyGuardians",
+  cnic_name: "imp.why.cnicName",
   "choice:gender": "imp.why.gender",
   "choice:relation": "imp.why.relation",
   "required:first_name": "imp.why.required",
@@ -170,13 +176,15 @@ export function changedRows(before: readonly Row[], after: readonly Row[]): numb
   return after.filter((r) => old.get(r.n) !== shown(r)).map((r) => r.n);
 }
 
-export type Refusal = "changed" | "undecided" | "nothing" | "fileDone" | "closed";
+export type Refusal = "changed" | "undecided" | "nothing" | "fileDone" | "closed" | "ended" | "unknownRow";
 
 export function refusal(detail: string): Refusal {
   if (detail.startsWith("decide every")) return "undecided";
   if (detail.startsWith("there is no row")) return "nothing";
   if (detail.startsWith("this file has already")) return "fileDone";
   if (detail.startsWith("this import is already")) return "closed";
+  if (detail.startsWith("this session has ended")) return "ended";
+  if (/^row \d+ is not in this file$/.test(detail)) return "unknownRow";
   return "changed";
 }
 
@@ -189,6 +197,7 @@ export function uploadError(status: number, detail = ""): UploadError {
   if (status === 413) return { key: "imp.up.tooLarge" };
   if (status === 408) return { key: "imp.up.slow" };
   if (status === 409) return { key: "imp.up.alreadyImported" };
+  if (status === 429) return { key: detail.includes("in a day") ? "imp.up.tooManyDay" : "imp.up.tooManyHour" };
   if (status === 401) return { key: "imp.up.signedOut" };
   if (status === 403 || status === 404) return { key: "imp.up.notAllowed" };
   if (status === 422) {
@@ -200,11 +209,22 @@ export function uploadError(status: number, detail = ""): UploadError {
     if (detail.startsWith("the file has more than")) return { key: "imp.up.tooManyRows" };
     const missing = /^wrong column headers: use the template(?:; missing: (.+))?$/.exec(detail);
     if (missing) return missing[1] ? { key: "imp.up.missing", vars: { columns: missing[1] } } : { key: "imp.up.headers" };
+    if (detail.startsWith("this session has ended")) return { key: "imp.up.sessionEnded" };
+    const long = /^row (\d+): the (\w+) cell is longer than/.exec(detail);
+    if (long) return { key: "imp.up.longCell", vars: { row: long[1], column: long[2] } };
     const broken = /^row (\d+): the file cannot be read/.exec(detail);
     if (broken) return { key: "imp.up.broken", vars: { row: broken[1] } };
   }
   return { key: "imp.up.failed" };
 }
+
+/** The years an upload may go into (the API's rule): the current one, or one that has not ended. */
+export function openSessions<S extends { is_current: boolean; ends_on: string }>(sessions: readonly S[], today = karachiToday()): S[] {
+  return sessions.filter((s) => s.is_current || s.ends_on >= today);
+}
+
+/** YYYY-MM-DD on the school's calendar. */
+const karachiToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi" }).format(new Date());
 
 /** A file the browser can already refuse, before sending anything. */
 export function fileProblem(file: { name: string; size: number }): MessageKey | null {

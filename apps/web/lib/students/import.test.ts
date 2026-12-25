@@ -9,6 +9,7 @@ import {
   fileProblem,
   importPlan,
   matchesFilter,
+  openSessions,
   pageOf,
   reasonKey,
   refusal,
@@ -49,6 +50,21 @@ describe("file checks before sending", () => {
     expect(uploadError(422, "row 7: the file cannot be read (broken quotes)")).toEqual({ key: "imp.up.broken", vars: { row: "7" } });
     expect(uploadError(422, "this is an Excel file: save it as 'CSV UTF-8' and upload that").key).toBe("imp.up.excel");
     expect(uploadError(422, "something new").key).toBe("imp.up.failed");
+    expect(uploadError(422, "row 4: the address cell is longer than 500 characters")).toEqual({ key: "imp.up.longCell", vars: { row: "4", column: "address" } });
+    expect(uploadError(422, "this session has ended: choose the current or a coming session").key).toBe("imp.up.sessionEnded");
+    expect(uploadError(429, "too many uploads: at most 20 in an hour, try again later").key).toBe("imp.up.tooManyHour");
+    expect(uploadError(429, "too many uploads: at most 60 in a day, try again later").key).toBe("imp.up.tooManyDay");
+    expect(uploadError(413, "the upload is too large: a file can be 2 MB at most").key).toBe("imp.up.tooLarge");
+  });
+
+  it("offers only the current year and years that have not ended", () => {
+    const years = [
+      { id: "old", is_current: false, ends_on: "2026-03-31" },
+      { id: "late", is_current: true, ends_on: "2026-03-31" },
+      { id: "today", is_current: false, ends_on: "2026-12-25" },
+      { id: "next", is_current: false, ends_on: "2028-03-31" },
+    ];
+    expect(openSessions(years, "2026-12-25").map((s) => s.id)).toEqual(["late", "today", "next"]);
   });
 });
 
@@ -60,6 +76,7 @@ describe("reasons", () => {
       ["choice", "gender"], ["choice", "relation"], ["roll_no", "roll_no"], ["phone", "phone"], ["cnic", "cnic"], ["needs_section", "roll_no"],
       ["unknown_class", "class"], ["unknown_section", "section"], ["taken", "admission_no"], ["twice", "admission_no"], ["section_full", "section"],
       ["roll_taken", "roll_no"], ["family_hidden", "cnic"], ["family_conflict", "cnic"], ["family_conflict", "family_no"],
+      ["family_too_big", "cnic"], ["family_too_big", "family_no"], ["too_many_guardians", "guardian_name"], ["cnic_name", "cnic"],
     ];
     for (const [code, column] of issues) {
       const key = reasonKey({ code, column });
@@ -124,15 +141,18 @@ describe("before and after the import", () => {
     expect(changedRows([row(2), row(3)], after)).toEqual([3]);
     expect(refusal("decide every possible duplicate first")).toBe("undecided");
     expect(refusal("this import is already discarded")).toBe("closed");
+    expect(refusal("this session has ended: choose the current or a coming session")).toBe("ended");
+    expect(refusal("row 9 is not in this file")).toBe("unknownRow");
     expect(refusal("the data changed since the check: nothing was imported, check the rows again")).toBe("changed");
   });
 
   it("keeps only what the screen needs from a report", () => {
     const report = compactReport({
-      id: "i", status: "checked", branch_id: "b", session_id: "s", row_count: 1, created_at: "", expires_at: null, imported_at: null, summary: null, token: "t", totals: null,
+      id: "i", status: "checked", branch_id: "b", session_id: "s", row_count: 1, created_at: "", expires_at: null, imported_at: null, summary: null, token: "t", totals: null, other_branch_matches_limited: true,
       rows: [{ row_no: 2, status: "error", values: { first_name: "A", last_name: "B", class: "Grade 1", section: "A", address: "x", phone: "12" }, issues: [{ column: "phone", code: "phone", message: "m" }], matches: [], decision: null, family: { kind: "none", family_no: null, with_rows: [], suggestion: null, join: false } }],
     });
     expect(report.rows[0]).toMatchObject({ n: 2, name: "A B", klass: "Grade 1 - A", issues: [{ value: "12" }] });
     expect(report.rows[0]).not.toHaveProperty("values");
+    expect(report.hiddenLimited).toBe(true);
   });
 });

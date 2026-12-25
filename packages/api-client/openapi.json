@@ -3207,6 +3207,11 @@
             ],
             "title": "Imported At"
           },
+          "other_branch_matches_limited": {
+            "default": false,
+            "title": "Other Branch Matches Limited",
+            "type": "boolean"
+          },
           "row_count": {
             "title": "Row Count",
             "type": "integer"
@@ -3442,7 +3447,9 @@
             "enum": [
               "name_dob",
               "name_phone",
-              "name_cnic"
+              "name_cnic",
+              "name_family",
+              "hidden"
             ],
             "title": "Reason",
             "type": "string"
@@ -4701,6 +4708,8 @@
             "title": "Join Family"
           },
           "row_no": {
+            "maximum": 10000000.0,
+            "minimum": 2.0,
             "title": "Row No",
             "type": "integer"
           }

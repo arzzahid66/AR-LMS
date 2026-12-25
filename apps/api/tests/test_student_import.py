@@ -5,16 +5,20 @@ import csv
 import io
 import logging
 import time
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import AsyncAdaptedQueuePool
 
+from app.core.config import get_settings
+from app.core.tenancy import set_job_context
 from app.core.tokens import create_access_token
+from app.main import app
 from app.modules.students import imports
 from app.modules.students.import_check import (
     COLUMNS,
@@ -198,8 +202,8 @@ async def test_template_and_fields(
         a,
         kid("Good", date_of_birth="25/03/2015", cls="grade 5", section="a", gender="Male"),
         kid("", gender="boy", date_of_birth="3/5/2015", admitted_on="2026-02-30"),
-        kid("x" * 101, last_name="y" * 101, admission_no="n" * 41, address="a" * 501),
-        kid("P", phone="3.0E+10", cnic="123", relation="uncle", roll_no="0"),
+        kid("x" * 101, last_name="y" * 101, admission_no="n" * 41),
+        kid("P", phone="3.0E+10", cnic="123", relation="uncle", roll_no="1x"),
         {"first_name": "NoGuardian"},
         {"first_name": "Half", "phone": "0300-1234567"},
         kid("C", cls="Grade 9", section="A"),
@@ -218,7 +222,6 @@ async def test_template_and_fields(
         ("first_name", "too_long"),
         ("last_name", "too_long"),
         ("admission_no", "too_long"),
-        ("address", "too_long"),
     }
     assert issues(report, 5) >= {
         ("phone", "phone"),
@@ -473,7 +476,7 @@ async def test_duplicates_need_a_decision(
         a,
         kid("ALI", last_name=" raza", date_of_birth="04/03/2015"),
         kid("Ali", phone="+92 300 7654321"),
-        kid("Ali", cnic="35201-1234567-1"),
+        kid("Ali", cnic="35201-1234567-1", guardian_name="G"),
         kid("Ali", last_name="Raza"),  # only the name: not a duplicate
         kid("Twin", date_of_birth="2016-01-01"),
         kid("Twin", date_of_birth="2016-01-01"),
@@ -707,7 +710,7 @@ async def test_branch_scope(
         "admission_no": None,
         "name": None,
         "visible": False,
-        "reason": "name_dob",
+        "reason": "hidden",
     }
     assert issues(report, 3) == {("admission_no", "taken")}
     assert issues(report, 4) == {("family_no", "family_hidden")}
@@ -851,3 +854,426 @@ async def test_timing_2000_rows(
     again = await upload(client, owner_engine, a, csv_bytes(*rows[:1999]))  # all duplicates now
     print(f"2000 rows against 2000 students: check {time.perf_counter() - start:.2f}s")  # noqa: T201
     assert again.status_code == 201 and again.json()["totals"]["duplicates"] == 1999
+
+
+# ---------------------------------------------------------------- security review S1-S11
+
+
+async def test_slow_uploads_hold_no_database_connection(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    """S1: 25 uploads that have sent one byte, a pool of 2: another school is not slowed."""
+    a, b = two_schools
+    session_id = await _session_id(owner_engine, a)
+    engine = create_async_engine(
+        get_settings().database_url.get_secret_value(),
+        poolclass=AsyncAdaptedQueuePool,
+        pool_size=2,
+        max_overflow=0,
+        pool_timeout=10,
+    )
+    app.state.sessionmaker = async_sessionmaker(engine, expire_on_commit=False)
+    gate = asyncio.Event()
+    content = csv_bytes(kid("Slow"))
+
+    async def slowly() -> Any:
+        yield content[:1]
+        await gate.wait()
+        yield content[1:]
+
+    def send() -> Any:
+        return client.post(
+            IMP,
+            params={"branch_id": str(a.branch_ids[0]), "session_id": session_id},
+            headers=_h(a),
+            content=slowly(),
+        )
+
+    uploads = [asyncio.create_task(send()) for _ in range(25)]
+    try:
+        await asyncio.sleep(0.5)
+        for school in (b, a):
+            start = time.perf_counter()
+            r = await asyncio.wait_for(client.get(S, headers=_h(school)), 5)
+            assert r.status_code == 200 and time.perf_counter() - start < 3
+        assert not any(u.done() for u in uploads)
+    finally:
+        gate.set()
+        done = await asyncio.gather(*uploads)
+        await engine.dispose()
+    codes = [r.status_code for r in done]
+    assert codes.count(201) == 20 and codes.count(429) == 5, codes
+
+
+async def test_body_is_not_read_without_a_signed_token(
+    client: httpx.AsyncClient, two_schools: tuple[School, School]
+) -> None:
+    a, _ = two_schools
+
+    async def never() -> Any:
+        await asyncio.Event().wait()
+        yield b""
+
+    for headers in ({"Host": a.host}, {"Host": a.host, "Authorization": "Bearer a.b.c"}):
+        r = await asyncio.wait_for(
+            client.post(
+                IMP,
+                params={"branch_id": str(a.branch_ids[0]), "session_id": str(uuid4())},
+                headers=headers,
+                content=never(),
+            ),
+            5,
+        )
+        assert r.status_code == 401, r.text
+
+
+async def test_placeholders_and_family_size(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    """S2: 400 rows with family number N/A or one shared number."""
+    a, _ = two_schools
+
+    def rows(number: str) -> list[dict[str, str]]:
+        return [kid(f"C{i}", family_no=number, guardian_name=f"Parent {i}") for i in range(400)]
+
+    start = time.perf_counter()
+    report = await checked(client, owner_engine, a, *rows("F-1"))
+    assert report["totals"]["errors"] == 400
+    assert issues(report, 2) == {("family_no", "family_too_big")}
+    report = await checked(client, owner_engine, a, *rows("N/A"))
+    assert report["totals"]["ready"] == 400
+    assert report["rows"][0]["values"]["family_no"] == ""
+    done = await run(client, a, report)
+    assert done.json()["summary"]["families_created"] == 400, done.text
+    assert await _counts(owner_engine, a) == (400, 400, 400, 400, 0)
+    assert time.perf_counter() - start < 30
+
+    report = await checked(
+        client,
+        owner_engine,
+        a,
+        kid(
+            "P",
+            last_name="-",
+            phone="nil",
+            cnic="00000-0000000-0",
+            admission_no="0",
+            roll_no="0",
+            address="--",
+            gender="None",
+        ),
+    )
+    values = report["rows"][0]["values"]
+    empty = ("last_name", "phone", "cnic", "admission_no", "roll_no", "address", "gender")
+    assert report["rows"][0]["status"] == "ready" and not any(values[c] for c in empty)
+
+    # twelve rows of one family are fine; thirteen guardians with the existing ones are not
+    report = await checked(
+        client, owner_engine, a, *[kid(f"S{i}", family_no="BIG") for i in range(12)]
+    )
+    assert report["totals"]["ready"] == 12
+    assert (await run(client, a, report)).status_code == 200
+    report = await checked(
+        client,
+        owner_engine,
+        a,
+        *[kid(f"T{i}", family_no="BIG", guardian_name=f"Aunt {i}") for i in range(12)],
+    )
+    assert issues(report, 2) == {("guardian_name", "too_many_guardians")}
+
+
+async def test_long_cells_are_refused_before_any_work(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    """S3: a 120 KB cell of combining marks used to freeze the event loop for seconds."""
+    a, _ = two_schools
+    await _setup(client, a)
+    marks = "a" + "\u0301\u0316" * 30_000  # 120 KB
+    for column in ("cls", "section", "first_name", "address"):
+        start = time.perf_counter()
+        r = await upload(client, owner_engine, a, csv_bytes(kid("K", **{column: marks})))
+        assert r.status_code == 422 and "longer than 500" in r.json()["detail"], r.text
+        assert time.perf_counter() - start < 2
+    assert (
+        await upload(client, owner_engine, a, csv_bytes(kid("K", address="a" * 501)))
+    ).status_code == 422
+    report = await checked(client, owner_engine, a, kid("K", address="=" + "a" * 499))
+    assert report["totals"]["ready"] == 1
+    start = time.perf_counter()
+    heavy = [kid("K", cls=marks[:100], section=marks[:100])] * 2000
+    assert (await upload(client, owner_engine, a, csv_bytes(*heavy))).status_code == 201
+    assert time.perf_counter() - start < 15
+
+
+async def test_typed_numbers_never_block_later_admissions(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    """S4: STU-000001..000060 and FAM-00001..00060 typed in a file."""
+    a, _ = two_schools
+    h = _h(a)
+    rows = [
+        kid(f"T{i}", admission_no=f"STU-{i:06d}", family_no=f"FAM-{i:05d}") for i in range(1, 61)
+    ]
+    rows.append(kid("Huge", admission_no="STU-999999999", family_no="FAM-999999999"))
+    assert (await run(client, a, await checked(client, owner_engine, a, *rows))).status_code == 200
+    guardian = {"first_name": "G", "relation": "father"}
+    r = await client.post(S, headers=h, json={"first_name": "Form", "guardians": [guardian]})
+    assert r.status_code == 201, r.text
+    assert r.json()["admission_no"] == "STU-000061"
+    assert r.json()["family"]["family_no"] == "FAM-00061"
+    assert (
+        await run(client, a, await checked(client, owner_engine, a, kid("One")))
+    ).status_code == 200
+    numbers = await _one(
+        owner_engine,
+        a,
+        "SELECT array_agg(admission_no) FROM students WHERE first_name IN ('Form', 'One')",
+    )
+    assert sorted(numbers) == ["STU-000061", "STU-000062"]
+
+
+async def test_one_cnic_two_guardian_names(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    """S5: nobody's parent is dropped."""
+    a, _ = two_schools
+    dummy = "11111-1111111-1"
+    report = await checked(
+        client,
+        owner_engine,
+        a,
+        kid("A", cnic=dummy, guardian_name="Akram Ali", phone="0300-1000001"),
+        kid("B", cnic=dummy, guardian_name="Bashir Shah", phone="0300-1000002"),
+    )
+    assert report["totals"]["ready"] == 2
+    assert (await run(client, a, report)).status_code == 200
+    assert await _counts(owner_engine, a) == (2, 2, 2, 2, 0)
+
+    real = "35201-1234567-1"
+    report = await checked(
+        client,
+        owner_engine,
+        a,
+        kid("C", cnic=real, guardian_name="Akram Ali"),
+        kid("D", cnic=real, guardian_name="Bashir Shah"),
+        kid("E"),
+    )
+    assert issues(report, 2) == issues(report, 3) == {("cnic", "cnic_name")}
+    assert "this file" in row_of(report, 2)["issues"][0]["message"]
+    assert row_of(report, 4)["status"] == "ready"
+    report = await checked(client, owner_engine, a, kid("C", cnic=real, guardian_name="Akram Ali"))
+    assert (await run(client, a, report)).status_code == 200
+    report = await checked(
+        client,
+        owner_engine,
+        a,
+        kid("D", cnic=real, guardian_name="Bashir Shah"),
+        kid("F", cnic=real, guardian_name=" akram  ALI "),
+    )
+    assert issues(report, 2) == {("cnic", "cnic_name")}
+    assert "school" in row_of(report, 2)["issues"][0]["message"]
+    assert row_of(report, 3)["family"]["kind"] == "existing"
+
+
+async def test_upload_limits(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    """S6."""
+    a, _ = two_schools
+    await checked(client, owner_engine, a, kid("First"))
+    for i in range(19):
+        await checked(client, owner_engine, a, kid(f"U{i}"))
+    r = await upload(client, owner_engine, a, csv_bytes(kid("More")))
+    assert r.status_code == 429 and "20 in an hour" in r.json()["detail"], r.text
+    other = await _user(owner_engine, a, "admin")  # the limit is per user
+    await checked(client, owner_engine, a, kid("Other"), user=other)
+
+    async with owner_engine.begin() as conn:  # an hour later, with 60 in the day
+        await set_context(conn, a.id, TEST_USER_ID)
+        await conn.execute(text("ALTER TABLE student_imports DISABLE TRIGGER audit_stamp"))
+        await conn.execute(text("UPDATE student_imports SET created_at = now() - interval '2 h'"))
+        for _ in range(2):
+            await conn.execute(
+                text(
+                    "INSERT INTO student_imports (branch_id, session_id, status, file_sha256,"
+                    " row_count, created_at, created_by, updated_at, updated_by)"
+                    " SELECT branch_id, session_id, 'discarded', 'x', 1, created_at, created_by,"
+                    " updated_at, updated_by FROM student_imports WHERE created_by = :u"
+                    " LIMIT 20"
+                ),
+                {"u": a.user_id},
+            )
+        await conn.execute(text("ALTER TABLE student_imports ENABLE TRIGGER audit_stamp"))
+    r = await upload(client, owner_engine, a, csv_bytes(kid("More")))
+    assert r.status_code == 429 and "60 in a day" in r.json()["detail"], r.text
+
+
+async def test_common_names_import_and_guessing_finds_nothing(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    """S6: many pupils share a name; 2,000 guesses at a hidden student's details find nothing."""
+    a, _ = two_schools
+    far = await client.post(
+        S,
+        headers=_h(a),
+        json={
+            "first_name": "Muhammad",
+            "last_name": "Ali",
+            "dob": "2013-05-05",
+            "branch_id": str(a.branch_ids[1]),
+            "guardians": [{"first_name": "G", "relation": "father", "phone": "0300-4440000"}],
+        },
+    )
+    assert far.status_code == 201
+    clerk = await _user(owner_engine, a, "principal", a.branch_ids[0])
+    born = [(date(2009, 1, 1) + timedelta(days=i)).isoformat() for i in range(2000)]
+    assert "2013-05-05" in born
+    dates = [kid("Muhammad", last_name="Ali", date_of_birth=d) for d in born]
+    phones = [kid("Muhammad", phone=f"0300-444{i:04d}") for i in range(2000)]
+    for probe in (dates, phones):
+        report = await checked(client, owner_engine, a, *probe, user=clerk)
+        assert report["other_branch_matches_limited"] is True
+        assert report["totals"]["ready"] == 2000, report["totals"]
+        assert not any(r["matches"] or r["issues"] for r in report["rows"])
+    # somebody who sees every branch still gets the match
+    report = await checked(client, owner_engine, a, *dates)
+    assert report["other_branch_matches_limited"] is False
+    assert report["totals"]["duplicates"] == 1
+    # up to five guesses are answered as before, without saying anything about the student
+    report = await checked(client, owner_engine, a, dates[born.index("2013-05-05")], user=clerk)
+    assert report["rows"][0]["matches"][0]["reason"] == "hidden"
+    assert report["other_branch_matches_limited"] is False
+
+    forty = [kid("Hamza", last_name="Khan", date_of_birth=d) for d in born[:40]]
+    for user, rows in ((None, forty), (clerk, [{**r, "last_name": "Shah"} for r in forty])):
+        report = await checked(client, owner_engine, a, *rows, user=user)
+        assert report["totals"]["ready"] == 40, report["totals"]
+        done = await run(client, a, report, user)
+        assert done.status_code == 200 and done.json()["summary"]["imported"] == 40
+
+
+async def test_decisions_are_bounded(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    """S7."""
+    a, _ = two_schools
+    report = await checked(client, owner_engine, a, kid("A"))
+    url = f"{IMP}/{report['id']}/decisions"
+    for decision in (
+        {"row_no": 99, "duplicate": None},
+        {"row_no": 99},
+        {"row_no": 99, "join_family": False},
+        {"row_no": 1, "duplicate": None},
+        {"row_no": 10**12, "duplicate": None},
+    ):
+        r = await client.put(url, headers=_h(a), json={"decisions": [decision]})
+        assert r.status_code == 422, (decision, r.text)
+    big = {"decisions": [{"row_no": 2, "x": "y" * 300_000}]}
+    assert (await client.put(url, headers=_h(a), json=big)).status_code == 413
+    assert await _one(owner_engine, a, "SELECT decisions IS NULL FROM student_imports")
+
+
+async def test_same_name_and_family_number_is_a_possible_duplicate(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    """S9: the same child in two slightly different files, no birth date, phone or CNIC."""
+    a, _ = two_schools
+    first = await checked(client, owner_engine, a, kid("Ali", last_name="Raza", family_no="OLD-1"))
+    assert (await run(client, a, first)).status_code == 200
+    report = await checked(
+        client,
+        owner_engine,
+        a,
+        kid("ali", last_name="RAZA", family_no="OLD-1", address="x"),
+        kid("Sana", family_no="OLD-1"),
+    )
+    assert [m["reason"] for m in row_of(report, 2)["matches"]] == ["name_family"]
+    assert row_of(report, 3)["status"] == "ready"
+
+
+async def test_only_current_and_coming_sessions(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    """S10."""
+    a, _ = two_schools
+    add = (
+        "INSERT INTO academic_sessions (name, starts_on, ends_on, is_current)"
+        " VALUES (:n, :s, :e, false) RETURNING id"
+    )
+    today = date.today()
+    old = await _one(owner_engine, a, add, n="2020", s=date(2020, 4, 1), e=date(2021, 3, 31))
+    coming = await _one(
+        owner_engine,
+        a,
+        add,
+        n="next",
+        s=today + timedelta(days=200),
+        e=today + timedelta(days=500),
+    )
+
+    async def into(session_id: UUID) -> httpx.Response:
+        return await client.post(
+            IMP,
+            params={"branch_id": str(a.branch_ids[0]), "session_id": str(session_id)},
+            headers=_h(a),
+            content=csv_bytes(kid("A")),
+        )
+
+    r = await into(old)
+    assert r.status_code == 422 and "has ended" in r.json()["detail"], r.text
+    report = await into(coming)
+    assert report.status_code == 201, report.text
+    await _one(
+        owner_engine,
+        a,
+        "UPDATE academic_sessions SET starts_on = '2020-04-01', ends_on = '2021-03-31'"
+        " WHERE id = :id",
+        id=coming,
+    )
+    r = await run(client, a, report.json())
+    assert r.status_code == 409 and "has ended" in r.json()["detail"]
+    assert (await _counts(owner_engine, a))[0] == 0
+
+
+async def test_cleanup_goes_on_and_logs_no_values(
+    client: httpx.AsyncClient,
+    owner_engine: AsyncEngine,
+    app_engine: AsyncEngine,
+    two_schools: tuple[School, School],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """S11."""
+    a, b = two_schools
+    real = set_job_context
+
+    async def failing(conn: Any, tenant_id: UUID) -> None:
+        if tenant_id == a.id:
+            raise RuntimeError("secret-value")
+        await real(conn, tenant_id)
+
+    monkeypatch.setattr(imports, "set_job_context", failing)
+    for school in two_schools:
+        await checked(client, owner_engine, school, kid("Old"))
+    async with owner_engine.begin() as conn:
+        await conn.execute(text("ALTER TABLE student_imports DISABLE TRIGGER audit_stamp"))
+        for school in two_schools:
+            await set_context(conn, school.id, TEST_USER_ID)
+            await conn.execute(
+                text("UPDATE student_imports SET created_at = now() - interval '8 days'")
+            )
+        await conn.execute(text("ALTER TABLE student_imports ENABLE TRIGGER audit_stamp"))
+    await imports.purge_expired(app_engine)
+    status = "SELECT status FROM student_imports"
+    assert await _one(owner_engine, b, status) == "expired"
+    assert await _one(owner_engine, a, status) == "checked"
+    assert str(a.id) in caplog.text and "secret-value" not in caplog.text
+
+    async def broken(db: Any, *args: Any) -> None:
+        await db.session.execute(text("SELECT CAST(:v AS integer)"), {"v": "secret-value"})
+
+    monkeypatch.setattr(imports, "_write", broken)
+    report = await checked(client, owner_engine, b, kid("New"))
+    r = await run(client, b, report)
+    assert r.status_code == 500 and r.json() == {"detail": "the import failed"}
+    assert "database error" in caplog.text and "secret-value" not in caplog.text

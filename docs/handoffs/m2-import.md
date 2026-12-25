@@ -46,11 +46,14 @@
 **Test:** `make test-api`; alone: `pytest tests/test_student_import.py`. 2,000 rows (PC shared): check 0.4-1.1 s; import 4.7-8.6 s usually, one 14.5 s outlier under load; longest event-loop stall 0.15 s.
 
 ## Frontend
-**Verdict:** READY FOR SECURITY + PWA-MOBILE. eslint and tsc clean; vitest 173/173 (29 files); API-mode e2e on :3210: specs 09, 10, 11, 27 = 18/18 passed (spec 27 = 4).
+**Verdict:** READY FOR SECURITY + PWA-MOBILE (mobile SEND BACK fixed). eslint and tsc clean; vitest 174/174 (29 files); API-mode e2e on :3210: specs 27, 09, 10, 11 = 19/19 passed (spec 27 = 5).
 
 **Screens** (API mode; `students.manage`; flag: module `students`, no own flag): Students -> "Import from a file" -> `/admin/students/import` (help, template, upload, earlier uploads: Continue / Discard) and `/admin/students/import/[id]` (totals, filters + "To decide", 25 rows a page, decisions, family question, error CSV, confirm, summary).
 
 **Files:** `app/(admin)/admin/students/import/**` (2 pages; route handlers `upload`, `template`, `[id]/errors`); `components/students/import-{pages,upload,check,bits}.tsx`; `lib/students/import{,-actions,-route,.test}.ts`; button in `students-page.tsx`; `imp.*` in `messages/en.ts`; `e2e-api/27-student-import-api.spec.ts`.
+
+**After backend fix S1-S11:** reasons `name_family` and `hidden` (no second line); issue codes `family_too_big`, `too_many_guardians`, `cnic_name`; upload messages for long cell, ended year, 429 (hour / day), 413; run 409 for an ended year; unknown row 422; picker offers only the current or a not-ended year; `other_branch_matches_limited` shows an "ask the head office" note (unit test only, not triggered in e2e).
+**Spec 27** signs in as a new office user each run (20 uploads/hour limit unchanged). The mobile agent's changes are kept; its phone test passes.
 
 **Open locally:** `API_URL=http://127.0.0.1:8000` web, `/login?school=city-grammar`, `admin` / `fss-dev-pass-2026` (not al-noor).
 
@@ -65,3 +68,74 @@
 **fss-pwa-mobile, check:** at 360px a long check (scroll, filter chips, pager, radios), the sticky "not saved" banner, file picker on Android (accept `.csv`), CSV downloads in the installed PWA, confirm panel. Weight: each saved choice returns the whole check (with 2,000 rows likely several hundred KB).
 
 **Note:** one tool call (reading Next docs after a wildcard `cd`) was refused by the permission check and was not retried; body-limit docs were therefore not read, behaviour was tested instead.
+
+## Security
+**Verdict: BLOCK** (fss-backend: S1, S2, S3 are high; fix S4-S7 in the same pass). No cross-school leak found. Reviewed 820f948 on a private DB behind a throwaway PgBouncer (transaction mode, default pool 20). `[R]` = reproduced, `[C]` = only read in the code.
+
+**Must fix**
+- **S1 high [R] One school's slow uploads stop every school** (`imports.py:388`, `_read_file`). The body is read inside the request transaction, so each slow client holds a pooled DB connection for up to 30 s. 25 uploads at 1 byte/s: another school's simple list went from 0.3 s to **60 s**; repeating it is a permanent outage. Fix: read the whole body (size + time limit) before any DB dependency opens (module guard included), after checking the token's signature and expiry without the DB; keep the DB checks after it.
+- **S2 high [R] One family for the whole file: links grow as rows x guardians** (`imports.py:640-678`). The same `family_no` (`N/A`, `-`) with different guardians, total time of run: 100 rows 13 s, 200 rows 93 s, 400 rows **310 s** (160,000 links), holding the school's admission locks throughout; 2,000 rows = 4 million links built in memory. It can happen by accident, and unrelated children get each other's parents. Fix: cap a family (e.g. 12 rows of the file, and 12 guardians including existing ones) as a row error; treat `-`, `N/A`, `0` as empty.
+- **S3 high [R] One cell freezes the API for all schools** (`import_check.py:425-448`, `name_key`). `class`/`section` have no length limit, and NFC on long runs of combining marks is quadratic and holds the GIL, so `off_loop` does not help. One 120 KB cell: event loop frozen **4.7 s**; one `name_key` on 240 KB: 12.9 s; 2 MB holds many such cells, and it repeats per section. Fix: refuse any cell over 500 characters in `parse_file`, before any normalising; compute section keys once.
+- **S4 medium [R] An import can block all later admissions** (`common.py:66`, 50 tries). After importing typed `STU-000001`..`STU-000060`, the normal form and a 1-row import answer 409 "could not allocate a number" every time (the rollback also resets the counter). Same code for typed `FAM-` numbers, which the form cannot work around. Fix: move the counter past the highest typed number of our own pattern (in the import and in `free_numbers`); test with 60+.
+- **S5 medium [R] Same CNIC, different guardian: the second guardian is silently dropped** (`GuardianBook.find`, `import_check.py:313`). Two rows with a dummy CNIC `11111-1111111-1` and different guardian names and phones: both "ready", and the second child is linked to the first child's father only. Later that is the wrong parent login. Fix: same CNIC with a different name (in the file or against the school) = row error or an explicit decision; treat one repeated digit as no CNIC.
+- **S6 medium [R] No upload limit, and probing of hidden branches.** A clerk of branch 1 uploaded one child's full name with 2,000 dates: the exact **birth date** of a branch 2 student came back in 0.9 s. First name + 2,000 phones found the parent's phone the same way; a CNIC alone answers "belongs to a family you cannot add to". Judgement: showing that a hidden match exists is acceptable (scope 3), bulk guessing is not. Smallest useful limit: (a) at most 10 uploads per user per hour and 30 per day, counted from `student_imports` (`created_by`, `created_at`; discarded rows count); (b) no `reason` on a hidden match; (c) refuse a file where the same full name has more than 5 different birth dates (without it, 3 uploads still find a birth date). Phone guessing is then held to 60,000 numbers a day by (a), which I accept.
+- **S7 medium [R] Decisions for rows that do not exist are stored** (`imports.py:465-481`). `row_no` is unbounded and null decisions skip the check: each request added 2 MB to the jsonb (6 MB after three), without end. Fix: 422 for an unknown row; bound `row_no`.
+
+**Low (fix or accept)**
+- **S8 [R]** Heavy but legal files: 2,000 rows with one office phone against 5,000 families having it: check 12.5 s (sort per row, `:659`); one family of 2,000: 17.7 MB response, loop stall 0.95 s (`with_rows`). `_token` runs on the event loop in `run`. S2's cap fixes the second; sort once per phone. Waiting for the 2 `off_loop` threads also holds a DB connection [C].
+- **S9 [R]** A row without birth date, phone and CNIC never counts as a possible duplicate: the same child imported twice from two slightly different files, even with the same `family_no`. Fix: also flag same first name in the same family; warn on rows that cannot be checked.
+- **S10 [R]** Any session can be chosen (one ended in 2021 worked); the form only enrols in the current one. Lead: confirm, or allow current and future sessions only.
+- **S11 [R/C]** `hide_parameters` hides SQLAlchemy's list, but asyncpg's own DataError text still quotes the value [R]; I found no import input that reaches it [C]. `purge_expired` stops at the first school that fails [C]: catch and log per school (id only).
+
+**Checked, fine**
+- Cross-school [R, backend tests through PgBouncer]: same file, names, CNIC and phone in two schools: no match, no "already imported"; the other school's import, branch and session ids: 404. RLS forced, composite FKs, hash index per school, leak test covers the table [C].
+- Branch scope [R]: another branch's import 404 on every route. A colleague with `students.manage` in the same branch can open and run it (acceptable).
+- Run [R]: 4 parallel presses by 2 users = 1 student; two files with the same child in parallel = one 409; import against 4 form admissions kept capacity 2 without deadlock; rights removed = 403; decision on a row that is no duplicate = 422 [C]. Capacity and roll rules match the form, except S10 [C].
+- Personal data: rows and decisions NULL after import, discard and expiry, backed by the CHECK; a failed run rolls back and stays open until day 7. The students' audit rows carry the user who ran it, and `imported_at` = the students' `created_at` [R]. `no-store` set; messages carry no values [C]. The worker clears every school, suspended or fees off too [C].
+- `errors.csv` and fee reports use the same formula guard, moved unchanged [C]. No new dependency.
+
+**Runs:** import, tenant isolation and guards tests through PgBouncer: 47 passed, 0 failed. Own probes: 13.
+**Re-check after the fix:** S1-S7 only.
+
+## Backend (fix S1-S11)
+**Verdict:** S1-S7, S9-S11 fixed with tests; S8 partly. No migration (0019 not needed); not committed. Full suite in 4 shards: 262 passed, 2 skipped (PDF, no Pango on Windows), 0 failed; ruff, format, mypy clean. 2,000 rows: check 1.2 s, import 8.4-10.2 s on the shared PC (one 18.6 s run under load).
+- S1: `app/core/body.py`: token signature checked, then body read (size, 30 s) before any dependency; upload, decisions, run. Other routes read JSON before dependencies already (FastAPI), so hold no connection; they have no body cap (proxy job).
+- S2: placeholders (`-`, `N/A`, `nil`, `0`, one-digit CNIC...) are empty; a family takes 12 file rows and 12 guardians. S3: cell over 500 = 422; section keys built once. S5: one CNIC, two names = row error.
+- S4: `free_numbers` walks past any run of typed numbers, counter stays at the last one given (huge numbers move nothing); form, import, staff.
+- S6: 20 uploads/hour, 60/day per user (counted in `student_imports`, advisory lock); no reason on hidden matches. No file is refused for common names (lead): for a branch user, a name with over 5 birth dates / phones / CNICs / family numbers in the file gets no hidden match found that way. S7: unknown row 422, bounded.
+- S9: `name_family`. S10: current or not-ended session only. S11: cleanup per school; database errors in import writes log the SQLSTATE only.
+- S8 left: one family per office phone sorted once, `with_rows` capped, token off loop. A check waiting for one of the 2 worker threads still holds its DB connection.
+**For frontend** (all English texts; UI falls back to them for unknown issue codes):
+- `matches[].reason` adds `name_family` (add `imp.match.name_family`, **tsc fails until then**) and `hidden` (existing `imp.match.hidden`: skip the second line).
+- Issue codes: `family_too_big` (column family_no|cnic) "more than 12 rows of the file are in one family"; `too_many_guardians` (guardian_name) "the family would have more than 12 guardians"; `cnic_name` (cnic) "the school has another guardian name for this CNIC" / "this file gives different guardian names for this CNIC"; `family_conflict` (cnic) "points to more than one family".
+- Upload 422: "row N: the COLUMN cell is longer than 500 characters"; "this session has ended: choose the current or a coming session" (also 409 on run). Session picker: hide ended ones.
+- Upload 429: "too many uploads: at most 20 in an hour, try again later" (or "60 in a day"). Decisions 422 "row N is not in this file". 413 text: "the upload is too large: a file can be 2 MB at most". 500 "the import failed".
+- New field `ImportReport.other_branch_matches_limited` (bool): if true, say "For common names, possible matches in other branches were not shown. Ask the head office to check." It depends on the file only, never on hidden students.
+
+## PWA / Mobile
+**Verdict: SEND BACK (fss-frontend)**: phone layout passes; the tree no longer builds since the S1-S11 API change.
+
+**Send back to fss-frontend**
+- tsc: 1 error, `import-check.tsx:384`: add `imp.match.name_family`. `next build` fails, so no spec can run now.
+- Also do the rest of "For frontend" above (hidden reason, hide ended sessions), then rerun spec 27.
+- For fss-qa: the new limit of 20 uploads per user per hour can turn repeated spec 27 runs into 429.
+
+**Checked (before the backend fix)** at 360x640, 390x844, 768x1024, 1280x800: upload, result, confirm, summary, earlier uploads (retaken on a dev server after the fix, with an open upload: overflow 0, targets <44px 0).
+
+**2,000-row file** (280 KB; 820 ready, 100 errors, 1,080 possible duplicates; city-grammar, 6x slower CPU, 1.6 Mbps, 150 ms)
+- Upload to first result 7-9 s. Each saved choice: 687 KB raw, 33 KB on the wire; radio reacts in 0.2-0.3 s, saved in 2-4 s; 10 quick taps all saved in 5-7 s (2-3 requests).
+- Filter 0.3-0.7 s, next page 0.5-0.7 s, 518 DOM nodes, heap 6-9 MB, worst long task 56 ms. No API change needed for weight.
+- All 2,000-row uploads discarded, none imported.
+
+**Fixed**
+- Notice after a lost connection now scrolls into view; "Check what happened" while offline now answers "Still no answer" (`imp.lostStill`).
+- Spec 27: new phone test (widths, lost connection before and after the import reaches the server).
+
+**Runs**
+- vitest 173/173, eslint 0, tsc 0 (before the backend fix). Spec 27 alone: 5/5.
+- Specs 09, 10, 11, 27 together: 18 passed, 1 failed. The failure was my new test: not rerunnable (same first name and phone as the earlier run = possible duplicate).
+- Fixed the test (run id in first names, waits for page content); eslint 0, **not rerun** (build fails). A rerun attempt: web server did not start (type check).
+- Specs 09 and 11 use al-noor as already written; my test and measurements used city-grammar only.
+
+**Not tested:** real phone, installed PWA CSV download, Android file picker, a stalled (silent) connection during Import.
+Screens: `docs/handoffs/screens/m2-import/`

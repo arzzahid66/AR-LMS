@@ -12,7 +12,7 @@ import { getT } from "@/lib/i18n";
 import { settingsUser } from "@/lib/school/access";
 import { UUID_RE, scall, signal } from "@/lib/school/api";
 import { branchChoices, can } from "@/lib/school/permissions";
-import { compactReport } from "@/lib/students/import";
+import { compactReport, openSessions } from "@/lib/students/import";
 import { discardImport } from "@/lib/students/import-actions";
 
 const get = () => ({ cache: "no-store" as const, signal: signal() });
@@ -41,6 +41,7 @@ export async function ApiImportHomePage({ failed }: { failed: boolean }) {
   if (sessions.kind === "unavailable") return <LoadProblem result={sessions} />;
   const branchList = branches.kind === "ok" ? branchChoices(me.allowed_branch_ids, branches.data.filter((b) => b.is_active)) : [];
   const sessionList = sessions.kind === "ok" ? sessions.data : [];
+  const open = openSessions(sessionList);
   const branchName = new Map(branches.kind === "ok" ? branches.data.map((b) => [b.id, b.name]) : []);
   const sessionName = new Map(sessionList.map((s) => [s.id, s.name]));
   const listed = imports.data.filter((i) => i.status === "checked" || i.status === "imported");
@@ -65,11 +66,11 @@ export async function ApiImportHomePage({ failed }: { failed: boolean }) {
 
       <Card className="flex flex-col gap-3">
         <CardTitle>{t("imp.step2")}</CardTitle>
-        {branchList.length > 0 && sessionList.length > 0 ? (
+        {branchList.length > 0 && open.length > 0 ? (
           <ImportUpload
             branches={branchList.map((b) => ({ id: b.id, name: b.name }))}
-            sessions={sessionList.map((s) => ({ id: s.id, name: s.name }))}
-            currentSession={(sessionList.find((s) => s.is_current) ?? sessionList[0]).id}
+            sessions={open.map((s) => ({ id: s.id, name: s.name }))}
+            currentSession={(open.find((s) => s.is_current) ?? open[0]).id}
           />
         ) : (
           <p role="alert" className="text-sm">
