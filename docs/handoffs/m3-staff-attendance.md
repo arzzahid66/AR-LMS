@@ -4,7 +4,7 @@
 - **Branch:** feature/m3-staff-attendance (worktree), merged by the lead into feature/m2-import
 - **Feature flag:** module `attendance`
 - **Goal (one line):** the office marks the staff's day in a minute, and the principal sees who is late or absent and a monthly report.
-- **Status:** backend ☑ · security ☐ · frontend ☐ · pwa-mobile ☐ · qa ☐ · owner ☐
+- **Status:** backend ☑ · security ☐ · frontend ☐ · pwa-mobile ☑ · qa ☐ · owner ☐
 
 ## Scope (lead, 2026-12-25)
 1. **Daily sheet** per branch and date (school timezone): active staff, "all present", then change the exceptions: P/A/L/LV/HD, optional check-in and check-out times, optional note. One record per staff member per day. No future dates; joined-on respected; a member who left stays in old reports.
@@ -145,3 +145,26 @@
 **Security W1 fixed:** a sheet saved after midnight now shows the reason box and keeps what was typed (`sheet-form.tsx`, `actions.ts`; covered by spec 26, which rewrites the sent date).
 
 **For fss-pwa-mobile (360px):** long sheet with the sticky bar (more than 10 staff, small height), keyboard open on time/note/reason, native time pickers, the two tab rows pushing the list down, conflict box, CSV download in the installed PWA, day grid in the report.
+
+## PWA / Mobile
+**Verdict: PASS**
+
+**Checked** with 35 staff (long and Urdu names) at 360x640, 390x844, 768x1024, 1280x800: sheet, times and note open, conflict, past day with reason, monthly report with day grid, one person's month, shift box, new staff form. Overflow 0 and targets under 44px 0 everywhere; no page errors.
+- "All present" plus one exception: two taps.
+- Keyboard open (simulated as 360 and 300 px high): the note field stays above the sticky bar. The bar is 105-227 px tall.
+- Lost connection on Save: message in the bar at once, marks kept, saves after reconnect.
+
+**Fixed** (`components/staff-attendance/sheet-form.tsx`)
+- Conflict choice was far off screen (y=6432 on a 640 screen): the sheet now scrolls to it, and to the next one after each choice.
+- Reason box that appears after midnight is scrolled into view (spec 26 covers the box, not the scroll).
+- Spec 26: asserts the conflict box is in view.
+
+**Minor, not changed (lead / fss-frontend to decide)**
+- At 360x640 no staff row is on the first screen (first row at y=611: two tab rows, branch, date). One scroll. Hiding the page description and putting branch and date on one line would help.
+
+**Runs** (private stack: APIs 8010/8011, web 3220, database fss_fe2)
+- vitest 170/170, eslint 0, tsc 0.
+- Specs 26, 09, 11, 12, 13, 14: 40 passed, 0 failed.
+
+**Not tested:** real phone and its keyboard, native time pickers, CSV download in the installed PWA.
+Screens: `docs/handoffs/screens/m3-staff-attendance/`

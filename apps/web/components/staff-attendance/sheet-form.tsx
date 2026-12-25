@@ -73,6 +73,7 @@ export function StaffSheetForm({ sheet, canManage }: { sheet: Sheet; canManage: 
   const [justSaved, setJustSaved] = useState(false);
   const [saving, startSaving] = useTransition();
   const reasonRef = useRef<HTMLTextAreaElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const { staff, editable } = sheet;
   const needsReason = sheet.reason_required || askedReason;
   const dirty = staff.filter((r) => isDirty(r, edits));
@@ -97,6 +98,14 @@ export function StaffSheetForm({ sheet, canManage }: { sheet: Sheet; canManage: 
       window.removeEventListener("click", guardLink, true);
     };
   }, [edited, t]);
+
+  // With a long list, what needs an answer is usually far above the Save bar: bring it on screen.
+  useEffect(() => {
+    listRef.current?.querySelector("[data-conflict]")?.scrollIntoView({ block: "center" });
+  }, [conflicts.length]);
+  useEffect(() => {
+    if (askedReason) reasonRef.current?.scrollIntoView({ block: "center" });
+  }, [askedReason]);
 
   if (staff.length === 0) {
     return (
@@ -215,7 +224,7 @@ export function StaffSheetForm({ sheet, canManage }: { sheet: Sheet; canManage: 
         {t("sta.allPresent")}
       </Button>
       <p className="text-xs text-muted-foreground">{t("rc.legend")}</p>
-      <ul className="divide-y rounded-xl border">
+      <ul ref={listRef} className="divide-y rounded-xl border">
         {staff.map((r) => {
           const v = valueFor(r, edits);
           const changed = isDirty(r, edits);
@@ -255,7 +264,7 @@ export function StaffSheetForm({ sheet, canManage }: { sheet: Sheet; canManage: 
                 </div>
               ) : null}
               {conflict ? (
-                <div role="group" aria-label={`${t("sta.conflict.title")}: ${r.name}`} className="flex flex-col gap-2 rounded-md border-2 border-danger-foreground/40 bg-danger p-2 text-sm text-danger-foreground">
+                <div data-conflict role="group" aria-label={`${t("sta.conflict.title")}: ${r.name}`} className="flex flex-col gap-2 rounded-md border-2 border-danger-foreground/40 bg-danger p-2 text-sm text-danger-foreground">
                   <p className="break-words font-medium">
                     {t("sta.conflict.title")}: {r.status ? t(`rc.status.${r.status}`) : t("rc.notMarked")}
                     {[summary(t, savedEdit(r), r.late_minutes, null), markedBy(t, r)].filter(Boolean).map((x) => ` · ${x}`)}

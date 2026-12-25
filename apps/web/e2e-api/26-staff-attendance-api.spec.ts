@@ -133,6 +133,7 @@ test("someone else saved first: nothing is lost, and the office chooses", async 
   await page.getByRole("button", { name: "Save changes (2)" }).click();
   await expect(main(page).getByRole("alert")).toContainText("Someone else saved this sheet first, so nothing of yours was saved.");
   const conflict = page.getByRole("group", { name: `Saved by someone else: ${BINA}` });
+  await expect(conflict).toBeInViewport(); // brought on screen, however long the list is
   await expect(conflict).toContainText("Absent");
   await expect(mark(page, "Leave", BINA)).toHaveAttribute("aria-pressed", "true");
   await expect(row(page, BINA).getByLabel("Note (optional)")).toHaveValue("wedding");
