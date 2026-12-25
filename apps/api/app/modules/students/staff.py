@@ -4,7 +4,7 @@ A staff member may be linked to an existing login (users.id of the same school);
 not grant any role. Employee numbers are per school, auto-generated when blank.
 """
 
-from datetime import date
+from datetime import date, time
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from app.core.rbac import Access, branch_in_scope, guard, not_found
+from app.core.schemas import LocalTime
 from app.core.tenancy import CurrentTenantDB
 from app.modules.students.common import (
     DENIED_RESP,
@@ -40,6 +41,8 @@ class StaffOut(BaseModel):
     phone: str | None
     joined_on: date | None
     status: Literal["active", "inactive"]
+    shift_start: time | None
+    shift_end: time | None
 
 
 class StaffPage(BaseModel):
@@ -58,6 +61,8 @@ class StaffCreate(BaseModel):
     phone: str | None = Field(default=None, max_length=30)
     joined_on: date | None = None
     user_id: UUID | None = None
+    shift_start: LocalTime | None = None
+    shift_end: LocalTime | None = None
 
 
 class StaffUpdate(BaseModel):
@@ -70,6 +75,13 @@ class StaffUpdate(BaseModel):
     joined_on: date | None = None
     user_id: UUID | None = None
     status: Literal["active", "inactive"] | None = None
+    shift_start: LocalTime | None = None
+    shift_end: LocalTime | None = None
+
+
+def _check_shift(start: time | None, end: time | None) -> None:
+    if start is not None and end is not None and end <= start:
+        raise HTTPException(status_code=422, detail="shift_end must be after shift_start")
 
 
 STAFF_CONFLICTS = {
@@ -108,7 +120,7 @@ async def _staff(db: CurrentTenantDB, access: Access, staff_id: UUID, key: str) 
         await db.session.execute(
             text(
                 "SELECT id, user_id, branch_id, employee_no, name, designation, cnic, phone,"
-                " joined_on, status FROM staff WHERE id = :id"
+                " joined_on, status, shift_start, shift_end FROM staff WHERE id = :id"
             ),
             {"id": staff_id},
         )
@@ -141,7 +153,7 @@ async def list_staff(
         await db.session.execute(
             text(
                 "SELECT id, user_id, branch_id, employee_no, name, designation, cnic, phone,"
-                " joined_on, status, count(*) OVER () AS total FROM staff"
+                " joined_on, status, shift_start, shift_end, count(*) OVER () AS total FROM staff"
                 " WHERE (CAST(:q AS text) IS NULL OR name ILIKE :q OR employee_no ILIKE :q"
                 " OR phone ILIKE :q)"
                 " AND (CAST(:bid AS uuid) IS NULL OR branch_id = :bid)"
@@ -173,14 +185,16 @@ async def create_staff(
     if branch is None:
         raise not_found("branch")
     await _check_user(db, access, body.user_id, body.branch_id)
+    _check_shift(body.shift_start, body.shift_end)
     employee_no = body.employee_no or await free_number(db, "employee", "EMP", "staff", 4)
     with conflicts(STAFF_CONFLICTS):
         new_id = (
             await db.session.execute(
                 text(
                     "INSERT INTO staff (user_id, branch_id, employee_no, name, designation,"
-                    " cnic, phone, joined_on) VALUES (:user_id, :branch_id, :employee_no, :name,"
-                    " :designation, :cnic, :phone, :joined_on) RETURNING id"
+                    " cnic, phone, joined_on, shift_start, shift_end) VALUES (:user_id,"
+                    " :branch_id, :employee_no, :name, :designation, :cnic, :phone, :joined_on,"
+                    " :shift_start, :shift_end) RETURNING id"
                 ),
                 {**body.model_dump(exclude={"employee_no"}), "employee_no": employee_no},
             )
@@ -216,6 +230,10 @@ async def update_staff(
     for required in ("name", "employee_no", "branch_id", "status"):
         if required in changes and changes[required] is None:
             raise HTTPException(status_code=422, detail=f"{required} cannot be empty")
+    _check_shift(
+        changes.get("shift_start", current.shift_start),
+        changes.get("shift_end", current.shift_end),
+    )
     branch_id = changes.get("branch_id") or current.branch_id
     if "user_id" in changes or branch_id != current.branch_id:  # a move re-checks the login
         await _check_user(db, access, changes.get("user_id", current.user_id), branch_id)

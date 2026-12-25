@@ -1,5 +1,6 @@
-"""attendance module: daily student attendance (marking, office day view, monthly report).
-Gated by module `attendance`; permissions attendance.view / attendance.manage.
+"""attendance module: daily student attendance (marking, office day view, monthly report) and
+staff attendance marked by the office. Gated by module `attendance`; permissions
+attendance.view / attendance.manage (students), staff.view / staff.manage (staff).
 
 It reads the core academic tables (classes, sections, students, enrollments) with SQL and
 imports nothing from the students module, so it keeps working if `students` is switched off.
@@ -11,7 +12,7 @@ from fastapi import APIRouter
 
 from app.core.modules import Module
 from app.core.rbac import Access, guard
-from app.modules.attendance import records
+from app.modules.attendance import records, staff
 
 router = APIRouter(tags=["attendance"])
 
@@ -22,5 +23,6 @@ async def module_info(_: Annotated[Access, guard("attendance.view")]) -> dict[st
 
 
 router.include_router(records.router)
+router.include_router(staff.router)
 
 module = Module(key="attendance", router=router)

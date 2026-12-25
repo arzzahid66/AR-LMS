@@ -18,9 +18,10 @@ import {
   enrollStudent,
   setClassSubjects,
   setClassTeacher,
+  updateStaffShift,
   updateStudent,
 } from "@/lib/students/actions";
-import { RELATIONS, classSchema, enrollSchema, sectionSchema, staffSchema, studentEditSchema, studentSchema, subjectSchema } from "@/lib/students/schemas";
+import { RELATIONS, classSchema, enrollSchema, sectionSchema, shiftSchema, staffSchema, studentEditSchema, studentSchema, subjectSchema } from "@/lib/students/schemas";
 
 export type Option = { id: string; name: string };
 
@@ -264,7 +265,7 @@ export function EnrollForm({ studentId, sections, current }: { studentId: string
 
 // ---- staff ------------------------------------------------------------------------------------
 
-export function NewStaffForm({ branches, users }: { branches: Option[]; users: Option[] }) {
+export function NewStaffForm({ branches, users, showShift }: { branches: Option[]; users: Option[]; showShift?: boolean }) {
   const t = getT();
   const schema = useMemo(() => staffSchema(t), [t]);
   const { state, formAction, pending, onSubmit, errors, formError } = useAuthForm(createStaff, schema);
@@ -280,11 +281,41 @@ export function NewStaffForm({ branches, users }: { branches: Option[]; users: O
           <AuthInput name="cnic" id="sf-cnic" inputMode="numeric" label={t("acd.staff.cnic")} defaultValue={v.cnic} error={errors.cnic} autoComplete="off" />
           <AuthInput name="joined_on" id="sf-joined" type="date" label={t("acd.staff.joined")} defaultValue={v.joined_on} error={errors.joined_on} />
         </div>
+        {showShift ? <ShiftInputs prefix="sf" values={v} errors={errors} /> : null}
         <Select id="sf-branch" name="branch_id" label={t("acd.setup.branch")} options={branches} value={v.branch_id ?? branches[0]?.id} error={errors.branch_id} />
         <AuthInput name="employee_no" id="sf-emp" label={t("acd.staff.employeeNo")} defaultValue={v.employee_no} error={errors.employee_no} hint={t("acd.staff.employeeHint")} autoComplete="off" />
         {users.length > 0 ? <Select id="sf-user" name="user_id" label={t("acd.staff.login")} options={users} value={v.user_id} blank={t("acd.staff.noLogin")} hint={t("acd.staff.loginHint")} /> : <input type="hidden" name="user_id" value="" />}
       </Card>
       <Submit pending={pending} label={t("acd.staff.submit")} busy={t("acd.staff.submitting")} />
+    </form>
+  );
+}
+
+function ShiftInputs({ prefix, values, errors }: { prefix: string; values: Record<string, string>; errors: Record<string, string> }) {
+  const t = getT();
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      {(["shift_start", "shift_end"] as const).map((name) => (
+        // key: React resets a form after its action; this gives the input the saved value as the new default.
+        <AuthInput key={`${name}-${values[name] ?? ""}`} name={name} id={`${prefix}-${name}`} type="time" label={t(`acd.staff.${name}`)} defaultValue={values[name]} error={errors[name]} />
+      ))}
+    </div>
+  );
+}
+
+/** Shift times of an existing staff member (used for late minutes in staff attendance). */
+export function ShiftForm({ staffId, start, end }: { staffId: string; start: string; end: string }) {
+  const t = getT();
+  const schema = useMemo(() => shiftSchema(t), [t]);
+  const { state, formAction, pending, onSubmit, errors, formError } = useAuthForm(updateStaffShift, schema);
+  return (
+    <form action={formAction} onSubmit={onSubmit} noValidate className="flex flex-col gap-3">
+      <FormAlert message={formError} />
+      <input type="hidden" name="staff_id" value={staffId} />
+      <ShiftInputs prefix={`sh-${staffId}`} values={state.values ?? { shift_start: start, shift_end: end }} errors={errors} />
+      <p className="text-xs text-muted-foreground">{t("acd.staff.shiftHint")}</p>
+      <SavedNote done={state.done} />
+      <Submit pending={pending} label={t("acd.staff.saveShift")} busy={t("sch.saving")} />
     </form>
   );
 }

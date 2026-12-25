@@ -2,6 +2,7 @@ import Link from "next/link";
 import { LoadProblem, NoAccess, PageHeader, Pill } from "@/components/school/bits";
 import { ActionButton } from "@/components/school/action-button";
 import { Avatar } from "@/components/students/bits";
+import { ShiftForm } from "@/components/students/forms";
 import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { fieldClass } from "@/components/ui/field";
@@ -10,6 +11,8 @@ import { settingsUser } from "@/lib/school/access";
 import { scall, signal } from "@/lib/school/api";
 import { can } from "@/lib/school/permissions";
 import { setStaffStatus } from "@/lib/students/actions";
+import { hhmm } from "@/lib/staff-attendance/sheet";
+import { enabledModules, getCurrentTenant } from "@/lib/tenant";
 
 export async function ApiStaffPage({ q: rawQ }: { q?: string }) {
   const t = getT();
@@ -21,6 +24,7 @@ export async function ApiStaffPage({ q: rawQ }: { q?: string }) {
   );
   if (r.kind !== "ok") return <LoadProblem result={r} />;
   const manage = can(me.permissions, "staff.manage");
+  const shifts = enabledModules(await getCurrentTenant()).includes("attendance");
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -59,12 +63,24 @@ export async function ApiStaffPage({ q: rawQ }: { q?: string }) {
                     <p className="truncate text-xs text-muted-foreground">
                       {[s.employee_no, s.designation, s.phone].filter(Boolean).join(" · ")}
                     </p>
+                    {shifts && (s.shift_start || s.shift_end) ? (
+                      <p className="text-xs text-muted-foreground">{t("sta.shift", { start: hhmm(s.shift_start) || "?", end: hhmm(s.shift_end) || "?" })}</p>
+                    ) : null}
                   </div>
                   <span className="flex flex-col items-end gap-1">
                     <Pill tone={s.status === "active" ? "good" : "warn"}>{t(`acd.status.${s.status}`)}</Pill>
                     {s.user_id ? <Pill>{t("acd.staff.hasLogin")}</Pill> : null}
                   </span>
                 </div>
+                {manage && shifts ? (
+                  <details>
+                    {/* aria-label, not hidden text: the name must stay on the page only once */}
+                    <summary aria-label={`${t("acd.staff.shiftTimes")}: ${s.name}`} className="flex min-h-11 cursor-pointer items-center text-sm font-medium underline">
+                      {t("acd.staff.shiftTimes")}
+                    </summary>
+                    <ShiftForm staffId={s.id} start={hhmm(s.shift_start)} end={hhmm(s.shift_end)} />
+                  </details>
+                ) : null}
                 {manage ? (
                   <ActionButton action={setStaffStatus} fields={{ staff_id: s.id, status: s.status === "active" ? "inactive" : "active" }} label={s.status === "active" ? t("acd.staff.deactivate") : t("acd.staff.activate")} variant="ghost" confirm />
                 ) : null}

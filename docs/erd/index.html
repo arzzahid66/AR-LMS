@@ -262,7 +262,8 @@ erd('erd1', 1320, 720, [
   {t:'guardians', x:1100, y:150, c:['id PK','family_id FK','user_id FK','name','phone','cnic']},
   {t:'student_guardians', x:1100, y:330, c:['student_id FK','guardian_id FK','is_primary']},
   {t:'roles', x:1100, y:470, c:['id PK','key','name','is_system']},
-  {t:'role_permissions', x:1100, y:620, c:['role_id FK','permission_key']}
+  {t:'role_permissions', x:1100, y:620, c:['role_id FK','permission_key']},
+  {t:'student_imports', x:20, y:560, c:['id PK','branch_id FK','session_id FK','status','rows (cleared after)']}
 ], [
   ['branches','classes','1:N'],
   ['classes','sections','1:N'],
@@ -288,7 +289,7 @@ erd('erd2', 820, 420, [
   {t:'enrollments', x:20, y:20, c:['id PK','student_id FK','section_id FK','session_id FK']},
   {t:'student_attendance', x:300, y:20, c:['enrollment_id FK','date','status P/A/L/LV/HD','source manual/qr/face/bio','marked_by FK']},
   {t:'staff', x:20, y:220, c:['id PK','shift_start','shift_end']},
-  {t:'staff_attendance', x:300, y:220, c:['staff_id FK','date','status','check_in · check_out','late_minutes','source']},
+  {t:'staff_attendance', x:300, y:220, c:['staff_id FK','branch_id FK','date','status','check_in · check_out','late_minutes','marked_by FK','self_marked']},
   {t:'leave_requests', x:600, y:20, c:['id PK','requester_type','requester_id','from_date · to_date','status','decided_by FK']},
   {t:'calendar_events', x:600, y:250, c:['id PK','type holiday/exam/…','title','starts_on · ends_on']}
 ], [

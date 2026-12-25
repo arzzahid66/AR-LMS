@@ -1,6 +1,19 @@
 """Shared API schemas."""
 
-from pydantic import BaseModel
+from datetime import time
+from typing import Annotated
+
+from pydantic import AfterValidator, BaseModel
+
+
+def _wall_clock(value: time) -> time:
+    if value.tzinfo is not None:
+        raise ValueError("give the school's local time, without a timezone")
+    return value.replace(second=0, microsecond=0)
+
+
+# A time of day on the school's clock, to the minute.
+LocalTime = Annotated[time, AfterValidator(_wall_clock)]
 
 
 class ApiError(BaseModel):

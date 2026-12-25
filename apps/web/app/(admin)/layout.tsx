@@ -33,11 +33,14 @@ async function ApiAdminLayout({ children }: { children: ReactNode }) {
   // Menu items follow permissions; /auth/me already hides students / academics / staff when module `students` is off.
   const has = (key: string) => me.permissions.includes(key);
   const attendance = attendanceHref(me.permissions);
+  const staffDay = has("staff.view") && enabledModules(school).includes("attendance");
   const menu = [
     { href: "/home", label: t("nav.home") },
     ...(has("students.view") ? [{ href: "/admin/students", label: t("nav.students") }] : []),
     ...(has("academics.view") ? [{ href: "/admin/academics", label: t("nav.academics") }] : []),
     ...(attendance ? [{ href: attendance, label: t("nav.attendance") }] : []),
+    // The office reaches staff attendance through the Attendance page's tabs; anyone else gets its own entry.
+    ...(staffDay && attendance !== "/admin/attendance" ? [{ href: "/admin/attendance/staff", label: t("nav.staffAttendance") }] : []),
     ...(has("fees.view") ? [{ href: "/admin/fees", label: t("nav.fees") }] : []),
     ...(has("staff.view") ? [{ href: "/admin/staff", label: t("nav.staff") }] : []),
     ...(settingsItems(me.permissions).length > 0 ? [{ href: "/admin/settings", label: t("nav.settings") }] : []),

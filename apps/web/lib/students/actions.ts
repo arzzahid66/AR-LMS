@@ -10,7 +10,7 @@ import { isForwardedAction, isPlatformRequest } from "@/lib/platform/request";
 import { UUID_RE, scall, signal, type SResult } from "@/lib/school/api";
 import { schoolErrorKey } from "@/lib/school/errors";
 import { studentsErrorKey } from "@/lib/students/errors";
-import { classSchema, enrollSchema, sectionSchema, staffSchema, studentEditSchema, studentSchema, subjectSchema } from "@/lib/students/schemas";
+import { classSchema, enrollSchema, sectionSchema, shiftSchema, staffSchema, studentEditSchema, studentSchema, subjectSchema } from "@/lib/students/schemas";
 import { isApiMode } from "@/lib/tenant";
 
 // Server actions for classes, students and staff (API mode only). Every input is validated again with the
@@ -239,7 +239,7 @@ export async function enrollStudent(_prev: AuthFormState, fd: FormData): Promise
 
 export async function createStaff(_prev: AuthFormState, fd: FormData): Promise<AuthFormState> {
   await requireApiMode();
-  const raw = names(fd, ["name", "designation", "phone", "cnic", "joined_on", "employee_no", "branch_id", "user_id"]);
+  const raw = names(fd, ["name", "designation", "phone", "cnic", "joined_on", "employee_no", "branch_id", "user_id", "shift_start", "shift_end"]);
   const parsed = staffSchema(getT()).safeParse(raw);
   if (!parsed.success) return { fields: fieldErrors(parsed.error), values: raw };
   const v = parsed.data;
@@ -257,6 +257,8 @@ export async function createStaff(_prev: AuthFormState, fd: FormData): Promise<A
         joined_on: orNull(v.joined_on),
         employee_no: orNull(v.employee_no),
         user_id: user,
+        shift_start: orNull(v.shift_start),
+        shift_end: orNull(v.shift_end),
       },
       signal: signal(),
     }),
@@ -264,6 +266,24 @@ export async function createStaff(_prev: AuthFormState, fd: FormData): Promise<A
   if (r.kind !== "ok") return failure(r, raw);
   revalidatePath("/admin", "layout");
   redirect("/admin/staff");
+}
+
+/** Shift start and end of an existing staff member; an empty box clears it. */
+export async function updateStaffShift(_prev: AuthFormState, fd: FormData): Promise<AuthFormState> {
+  await requireApiMode();
+  const id = asId(field(fd, "staff_id"));
+  const raw = names(fd, ["shift_start", "shift_end"]);
+  const parsed = shiftSchema(getT()).safeParse(raw);
+  if (!id) return generic();
+  if (!parsed.success) return { fields: fieldErrors(parsed.error), values: raw };
+  const r = await scall((c) =>
+    c.PATCH("/api/v1/students/staff/{staff_id}", {
+      params: { path: { staff_id: id } },
+      body: { shift_start: orNull(parsed.data.shift_start), shift_end: orNull(parsed.data.shift_end) },
+      signal: signal(),
+    }),
+  );
+  return r.kind === "ok" ? done() : failure(r, raw);
 }
 
 export async function setStaffStatus(_prev: AuthFormState, fd: FormData): Promise<AuthFormState> {

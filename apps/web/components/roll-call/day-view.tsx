@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AttendanceProblem } from "@/components/roll-call/bits";
 import { SectionCard, sectionName } from "@/components/roll-call/section-card";
+import { AttendanceTabs } from "@/components/staff-attendance/tabs";
 import { NoAccess, PageHeader } from "@/components/school/bits";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardDescription } from "@/components/ui/card";
@@ -11,6 +12,7 @@ import { isoDate } from "@/lib/roll-call/sheet";
 import { settingsUser } from "@/lib/school/access";
 import { scall, signal } from "@/lib/school/api";
 import { can } from "@/lib/school/permissions";
+import { enabledModules, getCurrentTenant } from "@/lib/tenant";
 
 /** API mode: the office day view. Every section the caller may see, for one date. */
 export async function ApiDayView({ date }: { date?: string }) {
@@ -21,7 +23,13 @@ export async function ApiDayView({ date }: { date?: string }) {
     scall((c) => c.GET("/api/v1/attendance/sections", { params: { query: { date: isoDate(date) } }, cache: "no-store", signal: signal() })),
     can(me.permissions, "branches.view") ? scall((c) => c.GET("/api/v1/branches", { cache: "no-store", signal: signal() })) : null,
   ]);
-  const header = <PageHeader title={t("rc.title")} description={t("rc.desc")} />;
+  const staffTab = can(me.permissions, "staff.view") && enabledModules(await getCurrentTenant()).includes("attendance");
+  const header = (
+    <>
+      <PageHeader title={t("rc.title")} description={t("rc.desc")} />
+      {staffTab ? <AttendanceTabs active="students" /> : null}
+    </>
+  );
   if (day.kind !== "ok") {
     return (
       <>

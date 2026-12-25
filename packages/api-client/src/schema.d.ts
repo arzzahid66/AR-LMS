@@ -153,6 +153,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/attendance/staff/members/{staff_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Staff Month
+         * @description One person's month: the records made in branches the caller may view. 404 when the
+         *     person is in another branch and has none there that month.
+         */
+        get: operations["getStaffAttendanceMonth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attendance/staff/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Staff Report */
+        get: operations["getStaffAttendanceReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attendance/staff/report.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Staff Report */
+        get: operations["downloadStaffAttendanceReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attendance/staff/sheet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Staff Sheet */
+        get: operations["getStaffAttendanceSheet"];
+        /**
+         * Save Staff Sheet
+         * @description Save any of the sheet's staff. A record identical to the stored one is not rewritten;
+         *     a different one is accepted only if its `version` is the stored one, else 409 and nothing
+         *     of the request is saved.
+         */
+        put: operations["saveStaffAttendanceSheet"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/change-password": {
         parameters: {
             query?: never;
@@ -3060,6 +3138,75 @@ export interface components {
              */
             role_id: string;
         };
+        /** MemberDay */
+        MemberDay: {
+            /**
+             * Branch Id
+             * Format: uuid
+             */
+            branch_id: string;
+            /** Check In */
+            check_in: string | null;
+            /** Check Out */
+            check_out: string | null;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Late Minutes */
+            late_minutes: number | null;
+            /**
+             * Marked At
+             * Format: date-time
+             */
+            marked_at: string;
+            /** Marked By Name */
+            marked_by_name: string;
+            /** Note */
+            note: string | null;
+            /** Self Marked */
+            self_marked: boolean;
+            /** Shift End */
+            shift_end: string | null;
+            /** Shift Start */
+            shift_start: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "P" | "A" | "L" | "LV" | "HD";
+            /** Worked Minutes */
+            worked_minutes: number | null;
+        };
+        /** MemberMonth */
+        MemberMonth: {
+            /** Active */
+            active: boolean;
+            /** Days */
+            days: components["schemas"]["MemberDay"][];
+            /** Designation */
+            designation: string | null;
+            /** Employee No */
+            employee_no: string;
+            /** Month */
+            month: string;
+            /** Name */
+            name: string;
+            /**
+             * Staff Id
+             * Format: uuid
+             */
+            staff_id: string;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            totals: components["schemas"]["StaffTotals"];
+            /** Unmarked Dates */
+            unmarked_dates: string[];
+        };
         /** Message */
         Message: {
             /** Detail */
@@ -3470,6 +3617,29 @@ export interface components {
              */
             today: string;
         };
+        /** ReportMember */
+        ReportMember: {
+            /** Active */
+            active: boolean;
+            /** Days */
+            days: {
+                [key: string]: components["schemas"]["StaffDay"];
+            };
+            /** Designation */
+            designation: string | null;
+            /** Employee No */
+            employee_no: string;
+            /** Name */
+            name: string;
+            /**
+             * Staff Id
+             * Format: uuid
+             */
+            staff_id: string;
+            totals: components["schemas"]["StaffTotals"];
+            /** Unmarked Dates */
+            unmarked_dates: string[];
+        };
         /** ReportStudent */
         ReportStudent: {
             /** Days */
@@ -3724,8 +3894,26 @@ export interface components {
             name: string;
             /** Phone */
             phone?: string | null;
+            /** Shift End */
+            shift_end?: string | null;
+            /** Shift Start */
+            shift_start?: string | null;
             /** User Id */
             user_id?: string | null;
+        };
+        /** StaffDay */
+        StaffDay: {
+            /** Late Minutes */
+            late_minutes: number | null;
+            /** Marked By Name */
+            marked_by_name: string;
+            /** Self Marked */
+            self_marked: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "P" | "A" | "L" | "LV" | "HD";
         };
         /** StaffOut */
         StaffOut: {
@@ -3751,6 +3939,10 @@ export interface components {
             name: string;
             /** Phone */
             phone: string | null;
+            /** Shift End */
+            shift_end: string | null;
+            /** Shift Start */
+            shift_start: string | null;
             /**
              * Status
              * @enum {string}
@@ -3770,6 +3962,165 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** StaffRecord */
+        StaffRecord: {
+            /** Check In */
+            check_in?: string | null;
+            /** Check Out */
+            check_out?: string | null;
+            /** Note */
+            note?: string | null;
+            /**
+             * Staff Id
+             * Format: uuid
+             */
+            staff_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "P" | "A" | "L" | "LV" | "HD";
+            /** Version */
+            version?: number | null;
+        };
+        /** StaffReport */
+        StaffReport: {
+            /**
+             * Branch Id
+             * Format: uuid
+             */
+            branch_id: string;
+            /** Marked Dates */
+            marked_dates: string[];
+            /** Month */
+            month: string;
+            /** Staff */
+            staff: components["schemas"]["ReportMember"][];
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+        };
+        /** StaffRow */
+        StaffRow: {
+            /** Active */
+            active: boolean;
+            /** Check In */
+            check_in: string | null;
+            /** Check Out */
+            check_out: string | null;
+            /** Designation */
+            designation: string | null;
+            /** Employee No */
+            employee_no: string;
+            /** Is Self */
+            is_self: boolean;
+            /** Late Minutes */
+            late_minutes: number | null;
+            /** Marked At */
+            marked_at: string | null;
+            /** Marked By Name */
+            marked_by_name: string | null;
+            /** Name */
+            name: string;
+            /** Note */
+            note: string | null;
+            /** Shift End */
+            shift_end: string | null;
+            /** Shift Start */
+            shift_start: string | null;
+            /**
+             * Staff Id
+             * Format: uuid
+             */
+            staff_id: string;
+            /** Status */
+            status: ("P" | "A" | "L" | "LV" | "HD") | null;
+            /** Version */
+            version: number | null;
+            /** Worked Minutes */
+            worked_minutes: number | null;
+        };
+        /** StaffSheet */
+        StaffSheet: {
+            /**
+             * Branch Id
+             * Format: uuid
+             */
+            branch_id: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Editable */
+            editable: boolean;
+            /** Reason Required */
+            reason_required: boolean;
+            /** Staff */
+            staff: components["schemas"]["StaffRow"][];
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+        };
+        /** StaffSheetSave */
+        StaffSheetSave: {
+            /**
+             * Branch Id
+             * Format: uuid
+             */
+            branch_id: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Reason */
+            reason?: string | null;
+            /** Records */
+            records: components["schemas"]["StaffRecord"][];
+        };
+        /** StaffTotals */
+        StaffTotals: {
+            /**
+             * A
+             * @default 0
+             */
+            A: number;
+            /**
+             * Hd
+             * @default 0
+             */
+            HD: number;
+            /**
+             * L
+             * @default 0
+             */
+            L: number;
+            /**
+             * Lv
+             * @default 0
+             */
+            LV: number;
+            /**
+             * P
+             * @default 0
+             */
+            P: number;
+            /**
+             * Late Minutes
+             * @default 0
+             */
+            late_minutes: number;
+            /**
+             * Unmarked
+             * @default 0
+             */
+            unmarked: number;
+        };
         /** StaffUpdate */
         StaffUpdate: {
             /** Branch Id */
@@ -3786,6 +4137,10 @@ export interface components {
             name?: string | null;
             /** Phone */
             phone?: string | null;
+            /** Shift End */
+            shift_end?: string | null;
+            /** Shift Start */
+            shift_start?: string | null;
             /** Status */
             status?: ("active" | "inactive") | null;
             /** User Id */
@@ -4765,6 +5120,348 @@ export interface operations {
                 };
             };
             /** @description No current academic session, or (save) a student was already marked that day in their previous section */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getStaffAttendanceMonth: {
+        parameters: {
+            query?: {
+                month?: string | null;
+            };
+            header?: never;
+            path: {
+                staff_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberMonth"];
+                };
+            };
+            /** @description Missing, invalid or other-school access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied, module off, or past day */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found (also outside your branches) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Someone else changed these records; reload */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getStaffAttendanceReport: {
+        parameters: {
+            query: {
+                branch_id: string;
+                month?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffReport"];
+                };
+            };
+            /** @description Missing, invalid or other-school access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied, module off, or past day */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found (also outside your branches) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Someone else changed these records; reload */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    downloadStaffAttendanceReport: {
+        parameters: {
+            query: {
+                branch_id: string;
+                month?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Missing, invalid or other-school access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied, module off, or past day */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found (also outside your branches) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Someone else changed these records; reload */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    getStaffAttendanceSheet: {
+        parameters: {
+            query: {
+                branch_id: string;
+                date?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffSheet"];
+                };
+            };
+            /** @description Missing, invalid or other-school access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied, module off, or past day */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found (also outside your branches) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Someone else changed these records; reload */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    saveStaffAttendanceSheet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffSheetSave"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffSheet"];
+                };
+            };
+            /** @description Missing, invalid or other-school access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied, module off, or past day */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found (also outside your branches) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Someone else changed these records; reload */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -43,6 +43,7 @@ ACADEMICS_TABLES = (
     "enrollments",
     "student_attendance",
     "student_imports",
+    "staff_attendance",
 )
 # Auth token tables: empty after fixtures, filled per school by the token test below.
 TOKEN_TABLES = ("refresh_tokens", "password_reset_tokens")
@@ -174,6 +175,12 @@ async def test_academics_tables_are_isolated(
                 "INSERT INTO student_imports (branch_id, session_id, file_sha256, row_count, rows)"
                 " SELECT :b, id, 'x', 0, '[]' FROM academic_sessions",
                 b=school.branch_ids[0],
+            )
+            await q(
+                "INSERT INTO staff_attendance"
+                " (staff_id, branch_id, date, status, marked_by, marked_at)"
+                " SELECT id, branch_id, current_date, 'P', :u, now() FROM staff",
+                u=school.user_id,
             )
     a, b = two_schools
     for table in ACADEMICS_TABLES:
