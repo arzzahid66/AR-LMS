@@ -103,7 +103,7 @@ FastAPI · SQLAlchemy 2 (async) · Pydantic v2 · Alembic · argon2 · PyJWT · 
 
 ## 10. Design docs
 - [docs/DB-ARCHITECTURE.md](docs/DB-ARCHITECTURE.md): tenancy, RLS, Phase-1 schema, audit & fee integrity
-- [docs/erd/index.html](docs/erd/index.html): visual architecture + ERD (also on claude.ai: https://claude.ai/artifact/UntWabq2dcB7yhQkHJnvo1)
+- Visual architecture + ERD: https://claude.ai/artifact/UntWabq2dcB7yhQkHJnvo1 (public; local copy `docs/erd/index.html` is git-ignored)
 - [docs/ATTENDANCE.md](docs/ATTENDANCE.md): methods, rules, parent alerts
 - [docs/PARENT-PORTAL.md](docs/PARENT-PORTAL.md): parent screens
 - [docs/KICKOFF-CHECKLIST.md](docs/KICKOFF-CHECKLIST.md): what the owner must provide, per milestone

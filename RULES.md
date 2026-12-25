@@ -97,3 +97,12 @@ Data: control DB tables `tenants`, `tenant_domains`, `tenant_branding`, `plans`,
 3. Testing with the fewest tokens (owner decision 2026-12-23): Playwright spec files run from the CLI, reading only the pass/fail summary; Playwright MCP only for visual checks a spec can't cover, few screenshots; no Chrome extension. Changes only when the owner explicitly says so.
 4. Faster slices (owner decision 2026-12-23): fss-backend runs the API suite + lint; fss-frontend and fss-pwa-mobile run only the e2e specs for the screens they changed, batching fixes into one run; fss-qa alone runs the full suite (`make test`, `make e2e`, API-mode e2e) once at the end.
 5. Latest documentation first (owner decision 2026-12-24): AI features (LLM calls, agents, chatbots, quiz generator) are built with **LangChain**, following its current documentation (LangChain docs MCP server when connected, otherwise the official docs site). For all other code (Python, FastAPI, Next.js, any library), use the current stable version when adding a dependency and check the documentation of the installed version before using its API; never rely on a model's memory for versions or APIs.
+
+## R11. Owner decisions of 2026-12-25 (lead's suggestions accepted)
+1. **Students cap** (plan limit): warn the school and show it in the Super Admin console; never block an admission or import.
+2. **Discount reasons** are visible only to people with `fees.waive` or `fees.approve`; others see the amount only.
+3. A **reversal** counts in the daily collection under the person who entered it.
+4. **Family slip** lists siblings who left with dues, marked "left".
+5. **Staff attendance** stays part of the `attendance` service. Night shifts across midnight are not supported until a school needs them.
+6. **Staff report** gets an "only absent/late" filter and a table on desktop.
+7. Finished phases are pushed to GitHub by the owner; the lead hands over the command.

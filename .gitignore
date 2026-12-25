@@ -46,3 +46,6 @@ Thumbs.db
 *.log
 *.sqlite3
 infra/data/
+
+# Visual ERD: kept locally and on claude.ai, not in the repo (owner, 2026-12-25)
+docs/erd/
