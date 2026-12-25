@@ -154,5 +154,19 @@ export function staffSchema(t: Translate) {
     employee_no: text(t, 40),
     branch_id: z.string().min(1, t("acd.err.branch")),
     user_id: z.string(),
-  });
+    ...shiftFields,
+  }).superRefine(shiftOrder(t));
+}
+
+// Absent when the form hides them (attendance module off).
+const shiftFields = { shift_start: z.string().default(""), shift_end: z.string().default("") };
+const shiftOrder = (t: Translate) => (v: { shift_start: string; shift_end: string }, ctx: z.RefinementCtx) => {
+  for (const name of ["shift_start", "shift_end"] as const) {
+    if (v[name] !== "" && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v[name])) ctx.addIssue({ code: "custom", path: [name], message: t("acd.err.time") });
+  }
+  if (v.shift_start && v.shift_end && v.shift_end <= v.shift_start) ctx.addIssue({ code: "custom", path: ["shift_end"], message: t("acd.err.shiftOrder") });
+};
+
+export function shiftSchema(t: Translate) {
+  return z.object(shiftFields).superRefine(shiftOrder(t));
 }
