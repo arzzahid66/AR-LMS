@@ -96,7 +96,7 @@ async function signIn(page: Page, username: string, password = PW) {
   await page.getByLabel("Username").fill(username);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/home$/);
+  await expect(page).toHaveURL(/\/(home|parent)$/);
 }
 const main = (page: Page) => page.locator("main");
 const noHScroll = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
@@ -216,7 +216,7 @@ test("unsaved taps: Home asks, OK leaves without saving; no question once saved"
   });
   await absent(page, amna).click();
   await page.getByRole("link", { name: "Home", exact: true }).first().click();
-  await expect(page).toHaveURL(/\/home$/);
+  await expect(page).toHaveURL(/\/(home|parent)$/);
   expect(questions).toHaveLength(1);
   expect(await statuses(request, ids.list)).toEqual(before);
 
@@ -287,7 +287,7 @@ test("teacher without a class sees an empty list; accountant and parent see no a
     await expect(page.getByLabel("Date"), user).toHaveCount(0);
     await expect(main(page).getByText(CLASS), user).toHaveCount(0);
     await page.goto(sheetUrl(ids.two));
-    await expect(page, user).toHaveURL(/\/home$/);
+    await expect(page, user).toHaveURL(/\/(home|parent)$/);
     const token = await login(request, user);
     for (const path of ["/attendance/sections", `/attendance/sections/${ids.two}`, `/attendance/sections/${ids.two}/report`]) {
       expect((await send(request, token, "GET", path)).status(), `${user} ${path}`).toBe(403);
@@ -366,7 +366,7 @@ test("attendance module off: menu and screens gone, API refused; back on: data s
     await signIn(page, TEACHER, USER_PW);
     await expect(page.getByRole("link", { name: "Attendance" })).toHaveCount(0);
     await page.goto("/teacher");
-    await expect(page).toHaveURL(/\/home$/);
+    await expect(page).toHaveURL(/\/(home|parent)$/);
     await page.context().clearCookies();
     await signIn(page, "admin");
     await expect(page.getByRole("link", { name: "Attendance" })).toHaveCount(0);

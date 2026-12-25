@@ -6,6 +6,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 // The reset link is read from the dev mailer's log line in the API container.
 
 const SEED_PASSWORD = "fss-dev-pass-2026";
+const WRONG = "Wrong username or password. After several wrong tries, sign-in pauses for 15 minutes. Forgot it? Ask the school office.";
 const API_CONTAINER = process.env.API_CONTAINER ?? "fss-lms-api-1";
 
 const API = process.env.API_URL ?? "http://127.0.0.1:8000";
@@ -54,10 +55,10 @@ test("login form: browser checks, generic error, no tokens for browser JS", asyn
   await expect(page.getByText("Enter your password")).toBeVisible();
 
   await submitLogin(page, "admin", "wrong-password-1");
-  await expect(formAlert(page)).toHaveText("Wrong username or password.");
+  await expect(formAlert(page)).toHaveText(WRONG);
   await expect(page.getByLabel("Username")).toHaveValue("admin"); // kept after the error
   await submitLogin(page, "nobody-here", "wrong-password-1");
-  await expect(formAlert(page)).toHaveText("Wrong username or password."); // same message
+  await expect(formAlert(page)).toHaveText(WRONG); // same message
 
   await submitLogin(page, "ADMIN", SEED_PASSWORD); // usernames are case-insensitive
   await expect(page).toHaveURL(/\/home$/);
@@ -140,7 +141,7 @@ test("first login: change password blocks the app, then logout and sign in again
   await expect(page).toHaveURL(/\/login$/);
 
   await submitLogin(page, user, TEMP_PASSWORD);
-  await expect(formAlert(page)).toHaveText("Wrong username or password.");
+  await expect(formAlert(page)).toHaveText(WRONG);
   await submitLogin(page, user, "Garden-path-2027");
   await expect(page).toHaveURL(/\/home$/);
 });
@@ -190,23 +191,22 @@ test("forgot password: same message for any username; reset link sets a new pass
 
   await page.goto("/login");
   await submitLogin(page, user, SEED_PASSWORD);
-  await expect(formAlert(page)).toHaveText("Wrong username or password.");
+  await expect(formAlert(page)).toHaveText(WRONG);
   await submitLogin(page, user, "River-stone-2027");
   await expect(page).toHaveURL(/\/home$/);
   await expect(page.getByText(`Signed in as ${user}`)).toBeVisible();
 });
 
-test("lockout after repeated wrong passwords shows the wait message", async ({ page, request }) => {
+test("a locked account looks like a wrong password", async ({ page, request }) => {
   const user = `qa-lock-${RUN}`;
   await newUser(request, "city-grammar", user, SEED_PASSWORD);
   await openLogin(page, "city-grammar");
-  // Wrong passwords until the API locks the account (5 tries; the message appears once it is locked).
+  // Five wrong tries lock the account; the right password then gets the same answer.
   for (let i = 0; i < 6; i++) {
     await submitLogin(page, user, `wrong-password-${i}`);
-    const alert = formAlert(page);
-    await expect(alert).toBeVisible();
-    if ((await alert.textContent()) === "Too many attempts. Try again in 15 minutes.") break;
+    await expect(formAlert(page)).toHaveText(WRONG);
   }
   await submitLogin(page, user, SEED_PASSWORD);
-  await expect(formAlert(page)).toHaveText("Too many attempts. Try again in 15 minutes.");
+  await expect(formAlert(page)).toHaveText(WRONG);
+  await expect(page).toHaveURL(/\/login/);
 });

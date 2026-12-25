@@ -15,6 +15,7 @@ who doesn't have to change their password first. Public routes must opt in expli
 
 import ipaddress
 from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from enum import Enum
 from typing import Annotated
@@ -122,7 +123,7 @@ async def set_platform_context(
     )
 
 
-def _unauthorized() -> HTTPException:
+def unauthorized() -> HTTPException:
     return HTTPException(
         status_code=401, detail="not authenticated", headers={"WWW-Authenticate": "Bearer"}
     )
@@ -132,10 +133,10 @@ async def _authenticate(request: Request, session: AsyncSession, tenant_id: UUID
     """The user id from a valid access token for THIS school, else 401 (same for all causes)."""
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() != "bearer" or not token:
-        raise _unauthorized()
+        raise unauthorized()
     claims = decode_access_token(token.strip())
     if claims is None or claims.tenant_id != tenant_id:  # a token from school A on school B
-        raise _unauthorized()
+        raise unauthorized()
     user = (
         await session.execute(
             text("SELECT status, token_version, must_change_password FROM users WHERE id = :id"),
@@ -143,40 +144,46 @@ async def _authenticate(request: Request, session: AsyncSession, tenant_id: UUID
         )
     ).first()  # RLS: only this school's users are visible
     if user is None or user.status != "active" or user.token_version != claims.version:
-        raise _unauthorized()
+        raise unauthorized()
     request.state.must_change_password = user.must_change_password
     return claims.user_id
 
 
+@asynccontextmanager
+async def tenant_transaction(request: Request, auth: Auth) -> AsyncIterator[TenantDB]:
+    """Resolve the school from the host, authenticate, open its transaction."""
+    host = request_host(request)
+    async with get_sessionmaker(request)() as session, session.begin():
+        row = (
+            await session.execute(
+                text("SELECT tenant_id, status FROM resolve_tenant(:host)"), {"host": host}
+            )
+        ).first()
+        if row is None:
+            raise HTTPException(status_code=404, detail="school not found")
+        if row.status == "suspended":
+            raise HTTPException(status_code=403, detail="school suspended")
+        await session.execute(
+            text(
+                "SELECT set_config('app.tenant_id', :tenant_id, true),"
+                " set_config('app.user_id', '', true),"
+                " set_config('app.client_ip', :client_ip, true)"
+            ),
+            {"tenant_id": str(row.tenant_id), "client_ip": client_ip(request)},
+        )
+        user_id: UUID | None = None
+        if auth is not Auth.PUBLIC:
+            user_id = await _authenticate(request, session, row.tenant_id)
+            if auth is Auth.USER and request.state.must_change_password:
+                raise HTTPException(status_code=403, detail="password change required")
+            await act_as(session, user_id)
+        yield TenantDB(tenant_id=row.tenant_id, user_id=user_id, session=session)
+
+
 def _tenant_db(auth: Auth) -> Callable[[Request], AsyncIterator[TenantDB]]:
     async def tenant_db(request: Request) -> AsyncIterator[TenantDB]:
-        """Resolve the school from the host, authenticate, open its transaction."""
-        host = request_host(request)
-        async with get_sessionmaker(request)() as session, session.begin():
-            row = (
-                await session.execute(
-                    text("SELECT tenant_id, status FROM resolve_tenant(:host)"), {"host": host}
-                )
-            ).first()
-            if row is None:
-                raise HTTPException(status_code=404, detail="school not found")
-            if row.status == "suspended":
-                raise HTTPException(status_code=403, detail="school suspended")
-            await session.execute(
-                text(
-                    "SELECT set_config('app.tenant_id', :tenant_id, true),"
-                    " set_config('app.user_id', '', true),"
-                    " set_config('app.client_ip', :client_ip, true)"
-                ),
-                {"tenant_id": str(row.tenant_id), "client_ip": client_ip(request)},
-            )
-            user_id: UUID | None = None
-            if auth is not Auth.PUBLIC:
-                user_id = await _authenticate(request, session, row.tenant_id)
-                if auth is Auth.USER and request.state.must_change_password:
-                    raise HTTPException(status_code=403, detail="password change required")
-                await act_as(session, user_id)
-            yield TenantDB(tenant_id=row.tenant_id, user_id=user_id, session=session)
+        async with tenant_transaction(request, auth) as db:
+            yield db
 
     tenant_db.auth = auth  # type: ignore[attr-defined]  # lets the route-auth test check it
     return tenant_db
@@ -191,3 +198,22 @@ password_change_tenant_db = _tenant_db(Auth.USER_MUST_CHANGE_OK)
 CurrentTenantDB = Annotated[TenantDB, Depends(tenant_db, scope="function")]
 PublicTenantDB = Annotated[TenantDB, Depends(public_tenant_db, scope="function")]
 PasswordChangeTenantDB = Annotated[TenantDB, Depends(password_change_tenant_db, scope="function")]
+
+
+# Routes that hash a password take NO transaction from a dependency: argon2 must not run while
+# a database connection is held (RULES: one school's flood must not stop the others). They
+# declare who may call them here and open short transactions with `tenant_transaction`.
+def public_without_db() -> None:
+    """A public route that opens its own transactions."""
+
+
+public_without_db.auth = Auth.PUBLIC  # type: ignore[attr-defined]
+
+
+async def password_change_user(request: Request) -> None:
+    """Refuses a bad token before the route's own work, in a transaction closed at once."""
+    async with tenant_transaction(request, Auth.USER_MUST_CHANGE_OK):
+        pass
+
+
+password_change_user.auth = Auth.USER_MUST_CHANGE_OK  # type: ignore[attr-defined]

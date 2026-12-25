@@ -5,6 +5,7 @@ import { SchoolStoreProvider } from "@/components/admin/school-store";
 import { logout } from "@/lib/auth/actions";
 import { requireUser, sessionOwner } from "@/lib/auth/api";
 import { getT } from "@/lib/i18n";
+import { isParentOnly } from "@/lib/parent/rules";
 import { attendanceHref, settingsItems } from "@/lib/school/permissions";
 import { requireRole } from "@/lib/session";
 import { enabledModules, getCurrentTenant, isApiMode } from "@/lib/tenant";
@@ -29,6 +30,7 @@ export default async function AdminLayout({ children }: { children: ReactNode })
 async function ApiAdminLayout({ children }: { children: ReactNode }) {
   const t = getT();
   const me = await requireUser("/admin/settings");
+  if (isParentOnly(me.roles)) redirect("/parent");
   const school = await getCurrentTenant();
   // Menu items follow permissions; /auth/me already hides students / academics / staff when module `students` is off.
   const has = (key: string) => me.permissions.includes(key);

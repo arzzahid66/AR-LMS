@@ -57,6 +57,10 @@ def _guard_keys(dependant: Any) -> set[str]:
     return keys
 
 
+# A portal is another view of a module's data, outside the module's own prefix.
+PORTALS = {"parent": "students"}
+
+
 def unguarded_routes(target: FastAPI) -> list[str]:
     """Every /api/v1 route outside core must carry the guard of the module it lives under."""
     bad = []
@@ -65,7 +69,8 @@ def unguarded_routes(target: FastAPI) -> list[str]:
             continue
         if path.startswith(CORE_PREFIXES):
             continue
-        if _guard_keys(dependant) != {path.split("/")[3]}:
+        area = path.split("/")[3]
+        if _guard_keys(dependant) != {PORTALS.get(area, area)}:
             bad.append(path)
     return bad
 

@@ -49,6 +49,7 @@ DEV_USERS: list[tuple[str, bool, str, str | None]] = [
 FLAGS = [
     ("attendance_qr", "off", "QR / ID-card attendance (sample flag, off for everyone)"),
     ("dashboard_v2", "pilot", "New admin dashboard (sample flag, pilot: al-noor)"),
+    ("parent_portal", "pilot", "Parent logins and the parent portal"),
 ]
 
 SCHOOLS: list[dict[str, Any]] = [
@@ -64,7 +65,7 @@ SCHOOLS: list[dict[str, Any]] = [
             ("fees", True, {}),
             ("announcements", False, {}),
         ],
-        "pilot_flags": ["dashboard_v2"],
+        "pilot_flags": ["dashboard_v2", "parent_portal"],
         "branches": [
             ("6b1d2c1e-0000-4000-8000-0000000001b1", "Main Campus", "Model Town, Lahore", True),
             ("6b1d2c1e-0000-4000-8000-0000000001b2", "Girls Campus", "Johar Town, Lahore", False),
@@ -88,7 +89,7 @@ SCHOOLS: list[dict[str, Any]] = [
             ("fees", False, {}),
             ("announcements", True, {}),
         ],
-        "pilot_flags": [],
+        "pilot_flags": ["parent_portal"],
         "branches": [
             (
                 "6b1d2c1e-0000-4000-8000-0000000002b1",
@@ -534,6 +535,19 @@ async def seed_discounts(conn: Any) -> None:
     await act_as(actor)
 
 
+async def link_demo_parent(conn: Any) -> None:
+    """The `parent` user is the guardian with the most linked children."""
+    await conn.execute(
+        text(
+            "UPDATE guardians SET user_id = u.id FROM users u"
+            " WHERE u.username = 'parent' AND guardians.id = ("
+            "   SELECT guardian_id FROM student_guardians GROUP BY guardian_id"
+            "   ORDER BY count(*) DESC, guardian_id LIMIT 1)"
+            " AND NOT EXISTS (SELECT 1 FROM guardians x WHERE x.user_id = u.id)"
+        )
+    )
+
+
 async def main() -> None:
     if os.environ.get("APP_ENV") != "local":
         raise SystemExit("refusing to seed: dev seed (known passwords) needs APP_ENV=local")
@@ -555,6 +569,13 @@ async def main() -> None:
                     ),
                     {"key": key, "stage": stage, "description": description},
                 )
+            # Migration 0019 creates this one "off": the demo schools get it.
+            await conn.execute(
+                text(
+                    "UPDATE feature_flags SET stage = 'pilot'"
+                    " WHERE key = 'parent_portal' AND stage = 'off'"
+                )
+            )
         async with engine.begin() as conn:
             if await upsert_super_admin(
                 conn, DEV_SUPER_EMAIL, DEV_SUPER_PASSWORD, DEV_SUPER_TOTP_SECRET
@@ -670,6 +691,7 @@ async def main() -> None:
                     await seed_attendance(conn)
                     await seed_fees(conn)
                     await seed_discounts(conn)
+                    await link_demo_parent(conn)
             print(f"seeded {school['slug']} ({school['slug']}.localhost)")
     finally:
         await engine.dispose()

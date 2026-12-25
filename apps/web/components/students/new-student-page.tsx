@@ -23,7 +23,8 @@ export async function ApiNewStudentPage({ params }: { params: { family?: string;
       ? scall((c) => c.GET("/api/v1/students/families", { params: { query: { q: params.fno!.slice(0, 40) } }, cache: "no-store", signal: signal() }))
       : null,
   ]);
-  const chosenNo = chosen?.kind === "ok" ? (chosen.data.find((f) => f.id === familyId)?.family_no ?? "") : "";
+  const family = chosen?.kind === "ok" ? chosen.data.find((f) => f.id === familyId) : undefined;
+  const chosenNo = family?.family_no ?? "";
   const sections = classes?.kind === "ok" ? classes.data.flatMap((c) => c.sections.map((s) => ({ id: s.id, name: `${c.name} - ${s.name}` }))) : [];
 
   const note = familyId ? (
@@ -73,6 +74,11 @@ export async function ApiNewStudentPage({ params }: { params: { family?: string;
     <>
       <PageHeader title={t("acd.new.title")} description={t("acd.new.desc")} back={{ href: "/admin/students", label: t("acd.students.back") }} />
       <Card className="mb-4 max-w-2xl">{note}</Card>
+      {family?.has_parent_login ? (
+        <p role="note" className="mb-4 max-w-2xl rounded-lg bg-warning p-3 text-sm font-medium text-warning-foreground">
+          {t("pl.admission")}
+        </p>
+      ) : null}
       <NewStudentForm sections={sections} family={familyId ? { id: familyId } : undefined} familyNote={<p className="text-sm text-muted-foreground">{familyId ? t("acd.new.guardiansOptional") : t("acd.new.familyNew")}</p>} />
     </>
   );

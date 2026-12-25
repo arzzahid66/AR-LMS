@@ -49,6 +49,21 @@ function done(): AuthFormState {
 const names = (fd: FormData, list: string[]) => Object.fromEntries(list.map((n) => [n, field(fd, n)]));
 const generic = (): AuthFormState => ({ error: getT()("sch.err.generic") });
 
+// ---- guardians ------------------------------------------------------------------------------
+
+export async function unlinkGuardian(_prev: AuthFormState, fd: FormData): Promise<AuthFormState> {
+  await requireApiMode();
+  const student_id = asId(field(fd, "student_id"));
+  const guardian_id = asId(field(fd, "guardian_id"));
+  if (!student_id || !guardian_id) return generic();
+  const r = await scall((c) =>
+    c.DELETE("/api/v1/students/{student_id}/guardians/{guardian_id}", { params: { path: { student_id, guardian_id } }, signal: writeSignal() }),
+  );
+  if (r.kind === "ok") return done();
+  if (r.kind === "invalid" && r.detail.startsWith("a student needs a guardian")) return { error: getT()("pl.unlink.last") };
+  return failure(r);
+}
+
 // ---- classes, sections, subjects --------------------------------------------------------------
 
 export async function createClass(_prev: AuthFormState, fd: FormData): Promise<AuthFormState> {

@@ -3,6 +3,8 @@ import { LoadProblem, NoAccess, PageHeader, Pill } from "@/components/school/bit
 import { ActionButton } from "@/components/school/action-button";
 import { Avatar, Fact, StatusPill, fullName } from "@/components/students/bits";
 import { EditStudentForm, EnrollForm } from "@/components/students/forms";
+import { ParentLogin } from "@/components/students/parent-login";
+import { UnlinkGuardian } from "@/components/students/unlink-guardian";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { getT } from "@/lib/i18n";
@@ -10,6 +12,7 @@ import { settingsUser } from "@/lib/school/access";
 import { UUID_RE, scall, signal } from "@/lib/school/api";
 import { can } from "@/lib/school/permissions";
 import { setStudentStatus } from "@/lib/students/actions";
+import { getCurrentTenant } from "@/lib/tenant";
 
 export async function ApiStudentDetailPage({ id }: { id: string }) {
   const t = getT();
@@ -26,6 +29,11 @@ export async function ApiStudentDetailPage({ id }: { id: string }) {
   const name = fullName(s);
   const sections = classes?.kind === "ok" ? classes.data.filter((c) => c.branch_id === s.branch_id).flatMap((c) => c.sections.map((x) => ({ id: x.id, name: `${c.name} - ${x.name}` }))) : [];
   const nextStatus = (["active", "inactive", "alumni"] as const).filter((x) => x !== s.status);
+  // Parent logins: the API answers 403 while the school has the parent app off, and nothing is shown.
+  const [school, logins] = await Promise.all([
+    getCurrentTenant(),
+    Promise.all(s.guardians.map((g) => scall((c) => c.GET("/api/v1/students/guardians/{guardian_id}/login", { params: { path: { guardian_id: g.id } }, cache: "no-store", signal: signal() })))),
+  ]);
 
   return (
     <div className="flex max-w-2xl flex-col gap-4 [overflow-wrap:anywhere]">
@@ -64,11 +72,12 @@ export async function ApiStudentDetailPage({ id }: { id: string }) {
         <CardTitle>{t("acd.detail.guardians")}</CardTitle>
         {s.guardians.length === 0 ? <p className="text-sm text-muted-foreground">{t("acd.detail.noGuardians")}</p> : null}
         <ul className="flex flex-col gap-2">
-          {s.guardians.map((g) => (
-            <li key={g.id} className="flex items-center gap-3 rounded-lg border p-3">
+          {s.guardians.map((g, i) => (
+            <li key={g.id} className="flex flex-col gap-3 rounded-lg border p-3">
+              <div className="flex flex-wrap items-center gap-3">
               <Avatar name={fullName(g)} />
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">{fullName(g)}</p>
+              <div className="min-w-48 flex-1">
+                <p className="break-words font-medium">{fullName(g)}</p>
                 <p className="truncate text-xs text-muted-foreground">{[t(`acd.rel.${(["father", "mother", "guardian"] as string[]).includes(g.relation) ? (g.relation as "father") : "other"}`), g.phone].filter(Boolean).join(" · ")}</p>
               </div>
               {g.is_primary ? <Pill tone="good">{t("acd.detail.primary")}</Pill> : null}
@@ -76,6 +85,19 @@ export async function ApiStudentDetailPage({ id }: { id: string }) {
                 <a href={`tel:${g.phone.replace(/[^0-9+]/g, "")}`} className={buttonVariants({ variant: "outline" })}>
                   {t("acd.new.phone")}
                 </a>
+              ) : null}
+              </div>
+              {logins[i].kind === "ok" ? <ParentLogin initial={logins[i].data} guardian={fullName(g)} school={{ name: school.tenant.name, logo: school.branding.logo_url }} /> : null}
+              {manage && s.guardians.length > 1 ? (
+                <UnlinkGuardian
+                  studentId={s.id}
+                  guardianId={g.id}
+                  guardian={fullName(g)}
+                  child={name}
+                  primary={g.is_primary}
+                  // Parent logins off (403): the family flag is the best we know.
+                  hasLogin={logins[i].kind === "ok" ? logins[i].data.state !== "none" : s.family.has_parent_login}
+                />
               ) : null}
             </li>
           ))}

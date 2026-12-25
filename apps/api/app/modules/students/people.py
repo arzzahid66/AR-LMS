@@ -191,6 +191,9 @@ class FamilyOut(BaseModel):
     family_no: str
     primary_phone: str | None
     address: str | None
+    # A guardian of this family has a parent login: a child added to the family is linked to the
+    # family's guardians, so that parent will see the new child.
+    has_parent_login: bool = False
 
 
 class Sibling(BaseModel):
@@ -373,7 +376,11 @@ async def _detail(db: CurrentTenantDB, access: Access, student_id: UUID, key: st
         data["medical_notes"] = None
     family = (
         await s.execute(
-            text("SELECT id, family_no, primary_phone, address FROM families WHERE id = :id"),
+            text(
+                "SELECT f.id, f.family_no, f.primary_phone, f.address, EXISTS (SELECT 1"
+                " FROM guardians pl WHERE pl.family_id = f.id AND pl.user_id IS NOT NULL)"
+                " AS has_parent_login FROM families f WHERE f.id = :id"
+            ),
             {"id": data.pop("family_id")},
         )
     ).one()
@@ -436,7 +443,9 @@ async def search_families(
             text(
                 # pm.ok: phones match only where the caller holds students.manage
                 # (same rule as _family_visible).
-                "SELECT f.id, f.family_no, f.primary_phone, f.address FROM families f"
+                "SELECT f.id, f.family_no, f.primary_phone, f.address, EXISTS (SELECT 1"
+                " FROM guardians pl WHERE pl.family_id = f.id AND pl.user_id IS NOT NULL)"
+                " AS has_parent_login FROM families f"
                 " CROSS JOIN LATERAL (SELECT CAST(:mscope AS uuid[]) IS NULL"
                 "   OR (cardinality(CAST(:mscope AS uuid[])) > 0"
                 "     AND NOT EXISTS (SELECT 1 FROM students s WHERE s.family_id = f.id))"

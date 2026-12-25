@@ -3,7 +3,7 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.routing import APIRoute
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -11,8 +11,10 @@ from app import api_v1, auth, health, iam
 from app.core.body import MAX_BODY_BYTES
 from app.core.config import get_settings
 from app.core.db import create_engine
-from app.core.modules import mount_modules
-from app.modules import REGISTRY
+from app.core.flags import require_flag
+from app.core.modules import mount_modules, require_module
+from app.core.schemas import TENANT_ERRORS, UNAUTHORIZED
+from app.modules import REGISTRY, students
 
 logger = logging.getLogger("app")
 
@@ -60,3 +62,12 @@ app.include_router(auth.router)
 app.include_router(api_v1.router)
 app.include_router(iam.router)
 mount_modules(app, REGISTRY)
+app.include_router(
+    students.parent_router,
+    prefix="/api/v1/parent",
+    dependencies=[
+        Depends(require_module(students.module.key)),
+        Depends(require_flag(students.PARENT_FLAG)),
+    ],
+    responses={**TENANT_ERRORS, **UNAUTHORIZED},
+)

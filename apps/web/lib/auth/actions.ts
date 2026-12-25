@@ -44,8 +44,9 @@ export async function login(_prev: AuthFormState, formData: FormData): Promise<A
   let mustChange: boolean;
   try {
     const { data, response } = await client.POST("/api/v1/auth/login", { body: parsed.data, signal: signal() });
-    if (response.status === 401) return { error: t("auth.err.invalidLogin"), values };
-    if (response.status === 429) return { error: t("auth.err.locked"), values };
+    // One text for a wrong password and a locked account: the API does not tell them apart.
+    if (response.status === 401) return { error: t("auth.err.schoolLogin"), values };
+    if (response.status === 503) return { error: t("auth.err.busy"), values };
     if (!data) return { error: t("auth.err.unavailable"), values };
     await setTokenCookies(data);
     mustChange = data.must_change_password;
@@ -92,6 +93,7 @@ export async function changePassword(_prev: AuthFormState, formData: FormData): 
       if (key === "auth.err.currentWrong") return { fields: { current_password: t(key) } };
       return key ? { fields: { new_password: t(key, LIMITS) } } : { error: t("auth.err.generic") };
     }
+    if (response.status === 503) return { error: t("auth.err.busy") };
     if (!data) return { error: t("auth.err.unavailable") };
     await setTokenCookies(data); // all earlier tokens are dead now
   } catch (error) {
@@ -138,6 +140,8 @@ export async function resetPassword(_prev: AuthFormState, formData: FormData): P
       signal: signal(),
     });
     if (response.ok) return { done: true };
+    if (response.status === 401) return { error: t("auth.err.linkInvalid") }; // an office reset came first
+    if (response.status === 503) return { error: t("auth.err.busy") };
     if (response.status === 400) {
       const key = apiErrorKey((error as { detail?: unknown } | undefined)?.detail);
       if (key === "auth.err.linkInvalid") return { error: t(key) };

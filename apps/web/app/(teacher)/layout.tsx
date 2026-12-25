@@ -5,6 +5,7 @@ import { SchoolStoreProvider } from "@/components/admin/school-store";
 import { logout } from "@/lib/auth/actions";
 import { requireUser, sessionOwner } from "@/lib/auth/api";
 import { getT } from "@/lib/i18n";
+import { isParentOnly } from "@/lib/parent/rules";
 import { can } from "@/lib/school/permissions";
 import { requireRole } from "@/lib/session";
 import { enabledModules, getCurrentTenant, isApiMode } from "@/lib/tenant";
@@ -29,6 +30,7 @@ export default async function TeacherLayout({ children }: { children: ReactNode 
 async function ApiTeacherLayout({ children }: { children: ReactNode }) {
   const t = getT();
   const me = await requireUser("/teacher");
+  if (isParentOnly(me.roles)) redirect("/parent");
   if (!can(me.permissions, "attendance.view")) redirect("/home");
   const school = await getCurrentTenant();
   const menu = [

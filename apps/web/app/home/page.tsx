@@ -2,13 +2,14 @@ import { Suspense } from "react";
 import { FeeCheckNotice } from "@/components/fee-desk/check";
 import { SignOutForm } from "@/components/sign-out-form";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { PoweredBy } from "@/components/powered-by";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { requireUser, sessionOwner } from "@/lib/auth/api";
 import { logout } from "@/lib/auth/actions";
 import { getT } from "@/lib/i18n";
+import { isParentOnly } from "@/lib/parent/rules";
 import { attendanceHref, settingsItems } from "@/lib/school/permissions";
 import { getCurrentTenant, isApiMode } from "@/lib/tenant";
 
@@ -18,6 +19,7 @@ export default async function HomePage() {
   const t = getT();
   const { tenant, branding } = await getCurrentTenant();
   const me = await requireUser("/home");
+  if (isParentOnly(me.roles)) redirect("/parent");
   const attendance = attendanceHref(me.permissions);
 
   return (

@@ -2,7 +2,8 @@
 
 import asyncio
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -10,15 +11,20 @@ import httpx
 import jwt
 import pytest
 from argon2 import PasswordHasher
+from fastapi import HTTPException, Request
 from fastapi.routing import iter_route_contexts
-from sqlalchemy import text
+from sqlalchemy import event, text
+from sqlalchemy.engine import Engine
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app import auth as auth_api
+from app.auth import INVALID_LOGIN
 from app.core.config import get_settings
+from app.core.gate import FairQueue
 from app.core.mailer import get_mailer
-from app.core.passwords import hash_password
-from app.core.tenancy import Auth
+from app.core.passwords import hash_password, verify_password_async
+from app.core.tenancy import Auth, TenantDB, tenant_transaction
 from app.core.tokens import create_access_token, decode_access_token
 from app.main import app
 from tests.conftest import TEST_PASSWORD, TEST_USER_ID, TEST_USERNAME, School, set_context
@@ -133,7 +139,7 @@ async def test_login_errors_are_generic(
     ):
         resp = await _login(client, a, username, password)
         assert resp.status_code == 401, username
-        assert resp.json() == {"detail": "invalid username or password"}
+        assert resp.json() == {"detail": INVALID_LOGIN}
 
 
 async def test_login_is_per_school(
@@ -159,10 +165,10 @@ async def test_lockout_after_failures_is_per_school(
         assert resp.status_code == 401
     row = await _user_row(owner_engine, a, a.user_id)
     assert row.locked_until is not None
-    # Locked: even the right password is refused (and does not reveal itself).
+    # Locked: even the right password is refused, in the words of a wrong one (no probing).
     resp = await _login(client, a)
-    assert resp.status_code == 429
-    assert resp.json() == {"detail": "too many failed attempts, try again later"}
+    assert resp.status_code == 401
+    assert resp.json() == (await _login(client, a, "nobody")).json() == {"detail": INVALID_LOGIN}
     # B's `staff` is a different user: unaffected.
     assert (await _login(client, b)).status_code == 200
 
@@ -183,12 +189,12 @@ async def test_parallel_wrong_logins_lock_exactly(
     resps = await asyncio.gather(
         *(_login(client, a, password=f"wrong-parallel-{i}") for i in range(attempts * 2))
     )
-    codes = sorted(r.status_code for r in resps)
-    # Serialised by the row lock: exactly `attempts` guesses are evaluated, the rest see the lock.
-    assert codes == [401] * attempts + [429] * attempts
+    assert [r.status_code for r in resps] == [401] * (attempts * 2)
     row = await _user_row(owner_engine, a, a.user_id)
-    assert row.locked_until is not None
-    assert (await _login(client, a)).status_code == 429
+    # Serialised by the row lock: `attempts` guesses lock the account and the later ones are
+    # not counted again (a second round would have left the counter at 0 or locked it anew).
+    assert row.locked_until is not None and row.failed_login_count == 0
+    assert (await _login(client, a)).status_code == 401
 
 
 async def test_failed_logins_below_limit_reset_on_success(
@@ -615,3 +621,143 @@ def test_access_token_clock_leeway(issued: int, expires: int, ok: bool) -> None:
     }
     token = jwt.encode(claims, get_settings().jwt_secret.get_secret_value(), algorithm="HS256")
     assert (decode_access_token(token) is not None) is ok
+
+
+async def test_no_connection_is_held_while_passwords_are_hashed(
+    client: httpx.AsyncClient,
+    two_schools: tuple[School, School],
+    mailer: CapturingMailer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    a, _ = two_schools
+    open_now = 0
+    hashed: list[str] = []
+    real = tenant_transaction
+
+    @asynccontextmanager
+    async def counted(request: Request, mode: Auth) -> AsyncIterator[TenantDB]:
+        nonlocal open_now
+        async with real(request, mode) as db:
+            open_now += 1
+            try:
+                yield db
+            finally:
+                open_now -= 1
+
+    def watch(name: str) -> None:
+        original = getattr(auth_api, name)
+
+        async def spy(*args: str) -> Any:
+            assert open_now == 0, name
+            hashed.append(name)
+            return await original(*args)
+
+        monkeypatch.setattr(auth_api, name, spy)
+
+    monkeypatch.setattr(auth_api, "tenant_transaction", counted)
+    for name in ("verify_password_async", "hash_password_async", "burn_verify_time"):
+        watch(name)
+    assert (await _login(client, a, "nobody")).status_code == 401
+    tokens = (await _login(client, a)).json()
+    changed = await client.post(
+        "/api/v1/auth/change-password",
+        headers=_bearer(a, tokens["access_token"]),
+        json={"current_password": TEST_PASSWORD, "new_password": NEW_PASSWORD},
+    )
+    assert changed.status_code == 200
+    await _forgot(client, a, TEST_USERNAME)
+    assert (await _reset(client, a, mailer.sent[0][2], NEW_PASSWORD + "x")).status_code == 200
+    assert set(hashed) == {"verify_password_async", "hash_password_async", "burn_verify_time"}
+
+
+async def test_right_guess_that_lands_after_the_lock_is_refused(
+    client: httpx.AsyncClient,
+    owner_engine: AsyncEngine,
+    two_schools: tuple[School, School],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    a, _ = two_schools
+    original = verify_password_async
+
+    async def locked_meanwhile(password_hash: str, password: str) -> bool:
+        async with owner_engine.begin() as conn:
+            await set_context(conn, a.id, TEST_USER_ID)
+            await conn.execute(text("UPDATE users SET locked_until = now() + interval '1 hour'"))
+        return await original(password_hash, password)
+
+    monkeypatch.setattr(auth_api, "verify_password_async", locked_meanwhile)
+    assert (await _login(client, a)).status_code == 401
+    assert (await _user_row(owner_engine, a, a.user_id)).last_login_at is None
+
+
+async def test_password_queue_keeps_turns_for_other_schools() -> None:
+    queue = FairQueue(running=3, per_key_running=2, per_source=3, per_key=4, total=6, wait=0.05)
+    release = asyncio.Event()
+    started: list[str] = []
+
+    async def use(school: str, ip: str) -> int:
+        try:
+            async with queue.turn(school, ip):
+                started.append(school)
+                await release.wait()
+        except HTTPException as exc:
+            assert exc.headers == {"Retry-After": "5"}
+            return exc.status_code
+        return 200
+
+    flood = [asyncio.create_task(use("a", "1")) for _ in range(3)]
+    await asyncio.sleep(0)
+    assert await use("a", "1") == 503  # one address: 3 at most, waiting or running
+    flood.append(asyncio.create_task(use("a", "2")))
+    await asyncio.sleep(0)
+    assert await use("a", "3") == 503  # one school: 4 at most
+    other = asyncio.create_task(use("b", "1"))
+    await asyncio.sleep(0.01)
+    assert started == ["a", "a", "b"]  # the flood never takes every turn
+    await asyncio.sleep(0.1)  # the two waiting ones give up
+    release.set()
+    assert sorted(await asyncio.gather(*flood)) == [200, 200, 503, 503]
+    assert await other == 200
+    assert await use("a", "1") == 200  # nothing stays counted
+
+
+async def test_every_failed_login_does_the_same_work(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    """Timing must not tell whether an account exists: same statements, no row for a stranger."""
+    a, _ = two_schools
+    await _add_user(owner_engine, a, "gone", hash_password(TEST_PASSWORD), status="disabled")
+    shut = await _add_user(owner_engine, a, "shut", hash_password(TEST_PASSWORD))
+    async with owner_engine.begin() as conn:
+        await set_context(conn, a.id, TEST_USER_ID)
+        await conn.execute(
+            text("UPDATE users SET locked_until = now() + interval '1 hour' WHERE id = :id"),
+            {"id": shut},
+        )
+
+    async def audit_rows() -> int:
+        async with owner_engine.begin() as conn:
+            await set_context(conn, a.id, TEST_USER_ID)
+            return int((await conn.execute(text("SELECT count(*) FROM audit_log"))).scalar_one())
+
+    seen: list[str] = []
+
+    def record(conn: Any, cursor: Any, statement: str, *rest: Any) -> None:
+        seen.append(statement)
+
+    async def work(username: str) -> list[str]:
+        seen.clear()
+        event.listen(Engine, "before_cursor_execute", record)
+        try:
+            assert (await _login(client, a, username, "wrong-password-1")).status_code == 401
+        finally:
+            event.remove(Engine, "before_cursor_execute", record)
+        return list(seen)
+
+    before = await audit_rows()
+    unknown = await work("nobody-1")
+    assert unknown and await work("gone") == unknown and await work("shut") == unknown
+    assert await work("nobody-2") == unknown
+    assert await audit_rows() == before  # nothing to fill with made-up names
+    assert await work(TEST_USERNAME) == unknown
+    assert await audit_rows() == before + 1  # a real wrong password is still on record

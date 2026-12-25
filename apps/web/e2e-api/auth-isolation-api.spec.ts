@@ -72,9 +72,9 @@ test("same username in two schools: separate sessions, tokens refused across sch
 
 test("session survives reload, logout ends it, back button does not reopen it", async ({ page }) => {
   await signIn(page, "city-grammar", "parent");
-  await expect(page).toHaveURL(/\/home$/);
+  await expect(page).toHaveURL(/\/parent$/); // a parent-only login lands in the parent app
   await page.reload();
-  await expect(page.getByText("Signed in as parent")).toBeVisible();
+  await expect(page.locator("header").getByText("Signed in as Parent")).toBeVisible();
 
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login/);
@@ -105,7 +105,7 @@ test("double-click on sign in does not break the session", async ({ page }) => {
 
 test("Urdu / long username is a clean generic error", async ({ page }) => {
   await signIn(page, "al-noor", "احمد".repeat(5), "definitely-wrong-1");
-  await expect(formAlert(page)).toHaveText("Wrong username or password.");
+  await expect(formAlert(page)).toHaveText("Wrong username or password. After several wrong tries, sign-in pauses for 15 minutes. Forgot it? Ask the school office.");
   await page.getByLabel("Username").fill("x".repeat(80));
   await page.getByLabel("Password", { exact: true }).fill("definitely-wrong-1");
   await page.getByRole("button", { name: "Sign in" }).click();

@@ -63,7 +63,7 @@ def test_every_user_route_requires_a_permission() -> None:
             d = stack.pop()
             if isinstance(getattr(d.call, "auth", None), Auth):
                 modes.add(d.call.auth)
-            perms = perms or hasattr(d.call, "permission")
+            perms = perms or hasattr(d.call, "permission") or hasattr(d.call, "parent_only")
             stack.extend(d.dependencies)
         if Auth.USER in modes and not perms:
             missing.append(path)

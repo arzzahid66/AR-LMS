@@ -10,6 +10,11 @@ import { getT } from "@/lib/i18n";
  */
 export function SignOutForm({ action, owner, children }: { action: () => Promise<void>; owner?: string; children: ReactNode }) {
   const onSubmit = (event: FormEvent) => {
+    // Without network the sign-out never leaves the browser: say so, someone else may use this phone next.
+    if (!navigator.onLine) {
+      event.preventDefault();
+      return window.alert(getT()("shell.signOutOffline"));
+    }
     if (owner && hasAttempt(owner) && !window.confirm(getT()("fd.pending.signOutConfirm"))) return event.preventDefault();
     clearAllAttempts();
   };

@@ -33,6 +33,7 @@ PERMISSION_SET = frozenset(PERMISSIONS)
 SCHOOL_WIDE_AREAS = frozenset({"users", "roles", "sessions", "settings"})
 
 ADMIN_KEY = "admin"  # always holds every permission, never editable (R2.2)
+PARENT_KEY = "parent"  # never holds a permission: parents read through their guardian links
 
 # key -> (display name, permissions). Seeded per school; all but admin are editable later.
 SYSTEM_ROLES: dict[str, tuple[str, tuple[str, ...]]] = {

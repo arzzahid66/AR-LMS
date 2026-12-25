@@ -9,7 +9,7 @@ transaction and make their usual checks. `request.body()` returns the bytes alre
 Endpoints named in `gated` also wait their turn (app/core/gate.py) before that, GET included.
 """
 
-from collections.abc import Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine
 from typing import Any
 
 import anyio
@@ -55,10 +55,15 @@ async def _read(request: Request, limit: int, too_large: str) -> bytes:
 
 
 def body_first(
-    limit_for: Callable[[str], int], too_large: str, gate: Gate, gated: frozenset[str]
+    limit_for: Callable[[str], int],
+    too_large: str,
+    gate: Gate,
+    gated: frozenset[str],
+    before: Callable[[Request], Awaitable[None]] | None = None,
 ) -> type[APIRoute]:
     """`limit_for(endpoint function name)` = the most bytes that route accepts; `gated` names
-    the endpoints that take turns in `gate`."""
+    the endpoints that take turns in `gate`; `before` runs in
+    their turn, before the handler opens a database connection."""
 
     class BodyFirstRoute(APIRoute):
         def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
@@ -81,6 +86,8 @@ def body_first(
                 async with gate.arrive((claims.tenant_id, claims.user_id)) as user:
                     await read(request)  # before the turn: a slow sender holds up nobody else
                     async with gate.turn(user):
+                        if before:
+                            await before(request)
                         return await handler(request)
 
             return read_then_handle

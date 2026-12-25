@@ -61,14 +61,18 @@ export function AppShell({
         </SignOutForm>
       </header>
 
-      <div className="border-b md:hidden print:hidden">
-        <NavLinks items={items} label={t("nav.menu")} />
-      </div>
+      {items.length > 0 ? (
+        <div className="border-b md:hidden print:hidden">
+          <NavLinks items={items} label={t("nav.menu")} />
+        </div>
+      ) : null}
 
       <div className="flex flex-1">
-        <aside className="hidden w-60 shrink-0 border-e p-3 md:block print:hidden">
-          <NavLinks items={items} label={t("nav.menu")} vertical />
-        </aside>
+        {items.length > 0 ? (
+          <aside className="hidden w-60 shrink-0 border-e p-3 md:block print:hidden">
+            <NavLinks items={items} label={t("nav.menu")} vertical />
+          </aside>
+        ) : null}
         <div className="flex min-w-0 flex-1 flex-col">
           <main className="flex-1 p-4 md:p-6">{children}</main>
           {school?.branding.show_powered_by ? <PoweredBy /> : null}

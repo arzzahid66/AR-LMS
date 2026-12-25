@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from app.core.passwords import MAX_LENGTH, hash_password_async, password_problem
-from app.core.permissions import ADMIN_KEY, PERMISSION_SET, PERMISSIONS
+from app.core.permissions import ADMIN_KEY, PARENT_KEY, PERMISSION_SET, PERMISSIONS
 from app.core.rbac import Access, guard, load_access, not_found
 from app.core.schemas import TENANT_ERRORS, UNAUTHORIZED, ApiError
 from app.core.tenancy import CurrentTenantDB
@@ -181,6 +181,8 @@ async def set_role_permissions(
     if role.is_system and role.key == ADMIN_KEY:
         raise _forbidden("the admin role always has every permission")
     wanted = _check_known(body.permissions)
+    if wanted and role.is_system and role.key == PARENT_KEY:
+        raise _forbidden("the parent role cannot have office permissions")
     changed = wanted ^ set(role.permissions)  # added and removed
     if not access.can_grant(changed, None):
         raise _forbidden("cannot grant permissions you do not have")

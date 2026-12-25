@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.core.permissions import (
     ADMIN_KEY,
+    PARENT_KEY,
     PERMISSION_SET,
     PERMISSIONS,
     SCHOOL_WIDE_AREAS,
@@ -146,6 +147,20 @@ def require_permission(key: str, *, school_wide: bool | None = None) -> Permissi
 
 def guard(key: str, *, school_wide: bool | None = None) -> Any:
     return Depends(require_permission(key, school_wide=school_wide))
+
+
+async def require_parent(db: CurrentTenantDB) -> Access:
+    """Dependency of the parent portal's routes: 403 unless the user holds the `parent` role.
+    What they may read is decided by their own guardian links, never by a permission."""
+    if db.user_id is None:  # unreachable: CurrentTenantDB always authenticates
+        raise HTTPException(status_code=401, detail="not authenticated")
+    access = await load_access(db.session, db.user_id)
+    if not any(g.role_key == PARENT_KEY for g in access.grants):
+        raise HTTPException(status_code=403, detail=DENIED)
+    return access
+
+
+require_parent.parent_only = True  # type: ignore[attr-defined]  # route-coverage test
 
 
 def branch_in_scope(access: Access, key: str, branch_id: UUID) -> bool:

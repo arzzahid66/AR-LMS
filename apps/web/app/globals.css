@@ -58,3 +58,21 @@ body {
   color: var(--foreground);
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif;
 }
+
+/* A sheet printed on its own (a parent's login slip): on paper it replaces the page, on screen it is not shown. */
+.print-slip {
+  display: none;
+}
+@media print {
+  body:has(> .print-slip) > :not(.print-slip) {
+    display: none !important;
+  }
+  body > .print-slip {
+    display: block;
+    padding: 1rem;
+    overflow-wrap: anywhere;
+    color: #000;
+    font-size: 14pt;
+    line-height: 2;
+  }
+}

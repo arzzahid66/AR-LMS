@@ -108,7 +108,7 @@ async function signIn(page: Page, username: string, school = S) {
   await page.getByLabel("Username").fill(username);
   await page.getByLabel("Password", { exact: true }).fill(PW);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/home$/);
+  await expect(page).toHaveURL(/\/(home|parent)$/);
 }
 const main = (page: Page) => page.locator("main");
 const rs = (minor: number) => {
@@ -285,7 +285,7 @@ test("no right, signed out, bad filters: no file", async ({ page }) => {
   expect(refused.status()).toBe(303);
   expect(await refused.text()).toBe("");
   await page.goto("/admin/fees/reports");
-  await expect.poll(async () => /\/home$/.test(page.url()) || (await page.getByText("No access", { exact: true }).isVisible())).toBe(true);
+  await expect.poll(async () => /\/(home|parent)$/.test(page.url()) || (await page.getByText("No access", { exact: true }).isVisible())).toBe(true);
 
   await page.context().clearCookies({ name: /^fss_(at|rt)$/ });
   const out = await page.request.get(url, { maxRedirects: 0 });
@@ -309,7 +309,7 @@ test("module off: report pages and downloads give nothing", async ({ page }) => 
   try {
     for (const path of ["/admin/fees/reports", "/admin/fees/reports/month", `/admin/fees/reports/fee-list?class_id=${classId}`]) {
       await page.goto(path);
-      await expect.poll(async () => /\/home$/.test(page.url()) || (await page.getByText("No access", { exact: true }).isVisible()), { message: path }).toBe(true);
+      await expect.poll(async () => /\/(home|parent)$/.test(page.url()) || (await page.getByText("No access", { exact: true }).isVisible()), { message: path }).toBe(true);
       await expect(page.locator("body")).not.toContainText("Rs ");
     }
     const res = await page.request.get(`/admin/fees/reports/download/month?period=${month}`, { maxRedirects: 0 });

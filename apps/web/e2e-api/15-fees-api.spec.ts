@@ -102,7 +102,7 @@ async function signIn(page: Page, username: string, school = S) {
   await page.getByLabel("Username").fill(username);
   await page.getByLabel("Password", { exact: true }).fill(PW);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/home$/);
+  await expect(page).toHaveURL(/\/(home|parent)$/);
 }
 const main = (page: Page) => page.locator("main");
 const noHScroll = async (page: Page) =>
@@ -378,6 +378,6 @@ test("defaulter phones by role (al-noor seed, read only): cashiers get the numbe
   }
   await signIn(page, "parent", "al-noor");
   await page.goto("/admin/fees/defaulters");
-  await expect.poll(async () => /\/home$/.test(page.url()) || (await page.getByText("No access", { exact: true }).isVisible())).toBe(true);
+  await expect.poll(async () => /\/(home|parent)$/.test(page.url()) || (await page.getByText("No access", { exact: true }).isVisible())).toBe(true);
   await expect(main(page).locator('a[href^="tel:"]')).toHaveCount(0);
 });
