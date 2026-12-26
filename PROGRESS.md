@@ -8,10 +8,10 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 
 ## Current status
 - **Phase:** 1. M1 slices done; demo-sprint cores of M2/M3/M4 done; deferred M4 fee items done; rest of M2/M3 in progress
-- **Now:** demo sprint + `m4-demo-fixes` READY FOR OWNER (see [docs/demo-sprint.md](docs/demo-sprint.md)). M4 deferred slices `m4-fees-discounts`, `m4-fees-reports`, `m4-fees-pdf` and `m4-fees-integrity` (nightly check, R4.6) all READY FOR OWNER. M3 `m3-staff-attendance` READY FOR OWNER; M2 `m2-import`, `m2-owner-decisions`, `m2-parent-login` READY FOR OWNER. **Next:** rest of M2/M3 (class-wide parent logins with printed slips, attendance notifications, leave, offline attendance, registration wizard, staff profile, teaching assignments), then M5
+- **Now:** demo sprint + `m4-demo-fixes` READY FOR OWNER (see [docs/demo-sprint.md](docs/demo-sprint.md)). M4 deferred slices `m4-fees-discounts`, `m4-fees-reports`, `m4-fees-pdf` and `m4-fees-integrity` (nightly check, R4.6) all READY FOR OWNER. M3 `m3-staff-attendance` READY FOR OWNER; M2 `m2-import`, `m2-owner-decisions`, `m2-parent-login`, `m2-class-parent-logins` READY FOR OWNER. M5 `m5-parent-views` (parents see attendance and fees) in progress. **Next:** rest of M2/M3 (attendance notifications, leave, offline attendance, registration wizard, staff profile, teaching assignments), then M5
 - **Owner decisions pending:** (1) may a principal grant/remove the admin role (now yes, R2.3 same level; security L1)? (2) keep login counters (`last_login_at`, `failed_login_count`) out of the `users` audit log? (3) should branch-scoped staff with `users.view` see only their branch's users, and should phones be masked (R8)? (now: whole school, unmasked; `m1-school-ui` security L3)
-- **Branch:** `feature/m2-parent-login` (parent logins + merged `feature/m2-owner-decisions`) ← `feature/m2-import` (student import + merged `feature/m3-staff-attendance`) ← `feature/m4-fees` ← `feature/m2-academics` ← `feature/m1-auth` ← `feature/phase-0b-foundation` ← `feature/phase-0a-prototype`. Owner wants every finished phase on GitHub (2026-12-25) and pushes it; up to `m2-import` and `m3-staff-attendance` is pushed, `m2-parent-login` is not
-- **Blocked on owner:** `git push` of `feature/m2-parent-login` + PRs; check that the untracked `.env.example` holds no real secrets before it is committed (agents may not read it)
+- **Branch:** `feature/m2-class-parent-logins` and `feature/m5-parent-views` (worktrees) ← `develop` = `feature/m2-parent-login` (parent logins + merged `feature/m2-owner-decisions`) ← `feature/m2-import` (student import + merged `feature/m3-staff-attendance`) ← `feature/m4-fees` ← `feature/m2-academics` ← `feature/m1-auth` ← `feature/phase-0b-foundation` ← `feature/phase-0a-prototype`. Owner wants every finished phase on GitHub (2026-12-25) and pushes it; up to `m2-import`, `m3-staff-attendance` and `m2-parent-login` is pushed, `m2-class-parent-logins` is not
+- **Blocked on owner:** `git push` of `feature/m2-class-parent-logins`; check that the untracked `.env.example` holds no real secrets before it is committed (agents may not read it)
 
 ## Phase checklist
 - [x] Phase 0A: clickable UI prototype approved by owner (2026-12-22)
@@ -34,7 +34,7 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 
 **Import lows (owner):** semicolon file gets an unclear message; Excel plain "CSV" turns Urdu into "????" and still says Ready; a phone without its leading zero is accepted; searched names are in API access logs.
 
-**Parent login open items (low):** temporary passwords do not expire (P7); an admin-disabled login can be re-enabled by the office, and a guardian record can be edited into another person while the login stays (P8); a parent with children in two families gets two logins; a guardian unlinked from their only child is on no student page (relink from a sibling); queue limits are per process; `POST /users` and platform login still hash while holding a DB connection; no offline page or bottom nav for parents yet (M5).
+**Parent login open items (low):** an admin-disabled login can be re-enabled by the office, and a guardian record can be edited into another person while the login stays (P8); a parent with children in two families gets two logins; a guardian unlinked from their only child is on no student page (relink from a sibling); queue limits are per process; `POST /users` and platform login still hash while holding a DB connection; no offline page or bottom nav for parents yet (M5).
 
 **Answered 2026-12-25 (RULES R11):** cap, discount reasons, reversals, family slip, staff attendance and its report. Still open: only principal/admin approve discounts, never their own request; a one-branch manager sees the whole school's student count.
 
@@ -45,6 +45,12 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 ---
 
 ## Log (current milestone)
+
+### 2026-12-26: M2 parent logins for a whole class (`m2-class-parent-logins`)
+- Office picks a section, makes logins for all its parents (10 per request, result per parent) and prints slips, 8 per A4; temporary passwords expire after 14 days (closes P7). Flag `parent_portal`; migration 0021, not applied to dev yet
+- Pipeline: security PASS after C1-C4 (parents could slow other schools' batches; lock order in refresh); mobile PASS; qa **READY FOR OWNER**
+- API suite 320 passed; vitest 195; mock e2e 89; API-mode 268 passed, 3 failed on test setup (rerun 14/14), 3 skipped. After QA the lead fixed the message for "no current session" (not yet seen in a browser)
+- Not tested: real phone, Android/iOS print dialog, Android Back with slips on screen (may leave without asking)
 
 ### 2026-12-25: M2 parent logins (`m2-parent-login`)
 - Office creates, resets, disables and enables a guardian's login (one-time password, print slip), links siblings, removes a wrong guardian; the parent gets `/parent` with only their own children. Flag `parent_portal` (off); migrations 0019, 0019a

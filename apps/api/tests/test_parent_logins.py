@@ -463,12 +463,13 @@ async def test_two_office_users_create_one_login(
         client.post(_login_url(fam.father), headers=office, json={}),
     )
     assert sorted(r.status_code for r in results) == [201, 409]
-    # two guardians sharing a phone at the same moment: one gets the number, nobody breaks
+    # one number asked for two guardians at the same moment: one gets it, nobody breaks (without
+    # a username the later one is given another, so both ask for it by name)
     fam2 = await _family(client, a, "03777777777")
-    results = await asyncio.gather(
-        _create(client, a, fam2.father), _create(client, a, fam2.uncle, username="03777777777")
+    same = await asyncio.gather(
+        *(_create(client, a, g, username="03777777777") for g in (fam2.father, fam2.uncle))
     )
-    assert sorted(r.status_code for r in results) == [201, 409]
+    assert sorted(r.status_code for r in same) == [201, 409]
     async with owner_engine.begin() as conn:
         await set_context(conn, a.id, TEST_USER_ID)
         orphans = await conn.execute(

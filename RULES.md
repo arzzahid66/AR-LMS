@@ -106,3 +106,4 @@ Data: control DB tables `tenants`, `tenant_domains`, `tenant_branding`, `plans`,
 5. **Staff attendance** stays part of the `attendance` service. Night shifts across midnight are not supported until a school needs them.
 6. **Staff report** gets an "only absent/late" filter and a table on desktop.
 7. Finished phases are pushed to GitHub by the owner; the lead hands over the command.
+8. **`develop`** holds all finished code together: after testing passes, the lead merges each slice into it by pull request. `main` is merged only by the owner.

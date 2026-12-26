@@ -60,10 +60,12 @@ def body_first(
     gate: Gate,
     gated: frozenset[str],
     before: Callable[[Request], Awaitable[None]] | None = None,
+    check: Callable[[Request], Awaitable[None]] | None = None,
 ) -> type[APIRoute]:
     """`limit_for(endpoint function name)` = the most bytes that route accepts; `gated` names
-    the endpoints that take turns in `gate`; `before` runs in
-    their turn, before the handler opens a database connection."""
+    the endpoints that take turns in `gate`. For those, `check` refuses a caller before they can
+    queue (it must close its own transaction), and `before` runs in their turn, before the
+    handler opens a database connection."""
 
     class BodyFirstRoute(APIRoute):
         def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
@@ -83,6 +85,8 @@ def body_first(
                 if not heavy:
                     await read(request)
                     return await handler(request)
+                if check:
+                    await check(request)
                 async with gate.arrive((claims.tenant_id, claims.user_id)) as user:
                     await read(request)  # before the turn: a slow sender holds up nobody else
                     async with gate.turn(user):

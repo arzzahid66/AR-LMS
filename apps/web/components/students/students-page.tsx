@@ -10,6 +10,7 @@ import { settingsUser } from "@/lib/school/access";
 import { scall, signal } from "@/lib/school/api";
 import { can } from "@/lib/school/permissions";
 import { loadPlanUsage } from "@/lib/students/plan-usage";
+import { getCurrentTenant } from "@/lib/tenant";
 
 type Params = { q?: string; class_id?: string; section_id?: string; status?: string; page?: string };
 const STATUSES = ["active", "inactive", "alumni"] as const;
@@ -24,6 +25,7 @@ export async function ApiStudentsPage({ params }: { params: Params }) {
   const status = STATUSES.find((s) => s === params.status) ?? "";
   const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
   const manage = can(me.permissions, "students.manage");
+  const parentLogins = manage && (await getCurrentTenant()).feature_flags.includes("parent_portal");
   const [list, classes, usage] = await Promise.all([
     scall((c) =>
       c.GET("/api/v1/students", {
@@ -62,6 +64,11 @@ export async function ApiStudentsPage({ params }: { params: Params }) {
             <Link href="/admin/students/import" className={buttonVariants({ variant: "outline" })}>
               {t("imp.open")}
             </Link>
+            {parentLogins ? (
+              <Link href="/admin/students/parent-logins" className={buttonVariants({ variant: "outline" })}>
+                {t("plb.title")}
+              </Link>
+            ) : null}
           </div>
         ) : null}
       </div>

@@ -43,7 +43,10 @@ export async function login(_prev: AuthFormState, formData: FormData): Promise<A
   if (!client) return { error: t("auth.err.unavailable"), values };
   let mustChange: boolean;
   try {
-    const { data, response } = await client.POST("/api/v1/auth/login", { body: parsed.data, signal: signal() });
+    const { data, error, response } = await client.POST("/api/v1/auth/login", { body: parsed.data, signal: signal() });
+    // 403 is also "school suspended": only this text means an expired temporary password.
+    const detail = (error as { detail?: unknown } | undefined)?.detail;
+    if (response.status === 403 && typeof detail === "string" && detail.startsWith("this temporary password has expired")) return { error: t("auth.err.expired"), values };
     // One text for a wrong password and a locked account: the API does not tell them apart.
     if (response.status === 401) return { error: t("auth.err.schoolLogin"), values };
     if (response.status === 503) return { error: t("auth.err.busy"), values };

@@ -87,7 +87,7 @@ export async function ApiStudentDetailPage({ id }: { id: string }) {
                 </a>
               ) : null}
               </div>
-              {logins[i].kind === "ok" ? <ParentLogin initial={logins[i].data} guardian={fullName(g)} school={{ name: school.tenant.name, logo: school.branding.logo_url }} /> : null}
+              {logins[i].kind === "ok" ? <ParentLogin initial={logins[i].data} guardian={fullName(g)} school={{ name: school.tenant.name, logo: school.branding.logo_url }} canManage={manage} /> : null}
               {manage && s.guardians.length > 1 ? (
                 <UnlinkGuardian
                   studentId={s.id}

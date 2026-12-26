@@ -114,7 +114,7 @@ test("the office creates a login, shown once", async ({ browser }) => {
   await expect(slip).toBeHidden();
   await page.emulateMedia({ media: "print" });
   await expect(slip).toBeVisible();
-  for (const text of ["City Grammar", username, temporary, "choose your own password", new URL(page.url()).host]) await expect(slip).toContainText(text);
+  for (const text of ["City Grammar", username, temporary, "choose your own password", "Valid until", new URL(page.url()).host]) await expect(slip).toContainText(text);
   await expect(page.locator("header").first()).toBeHidden();
   await page.emulateMedia({ media: "screen" });
 
@@ -128,11 +128,23 @@ test("the office creates a login, shown once", async ({ browser }) => {
   expect(asked).toEqual(["The password is not shown again. Leave this page?"]);
   await expect(box.getByTestId("temp-password")).toHaveText(temporary);
 
+  // Browser Back asks as well, and "no" keeps the password on screen.
+  page.once("dialog", (d) => {
+    asked.push(d.message());
+    void d.dismiss();
+  });
+  await page.goBack();
+  await expect.poll(() => asked.length).toBe(2);
+  await expect(box.getByTestId("temp-password")).toHaveText(temporary);
+
   await box.getByRole("button", { name: "Done" }).click();
   await box.getByRole("button", { name: "Yes, hide it" }).click();
   await expect(box.getByTestId("issued")).toHaveCount(0);
   await expect(slip).toHaveCount(0);
-  await page.reload();
+  // Nothing extra in the history: one Back is where the office came from.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/home$/);
+  await page.goto(`/admin/students/${first.id}`);
   await expect(panel(page).getByText("Has not chosen a password yet", { exact: false })).toBeVisible();
   expect(await page.content()).not.toContain(temporary);
 
