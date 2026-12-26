@@ -25,6 +25,7 @@ from sqlalchemy import text
 from app.core.body import body_first
 from app.core.flags import require_flag
 from app.core.gate import Gate
+from app.core.parents import FLAG
 from app.core.passwords import hash_password_async
 from app.core.rbac import Access, grant_role, guard, not_found, require_parent
 from app.core.schemas import ApiError
@@ -42,7 +43,6 @@ from app.modules.students.people import (
     _family_visible,
 )
 
-FLAG = "parent_portal"
 PASSWORDS_PER_HOUR = 100  # temporary passwords (new logins and resets) per office user
 OTHER_BRANCH = "this parent has children in another branch: ask the head office"
 # Per process. One at a time per office user, two at once in all, the rest wait here without a

@@ -13,7 +13,16 @@ from fastapi import APIRouter
 
 from app.core.modules import Module
 from app.core.rbac import Access, guard
-from app.modules.fees import challans, discounts, integrity, payments, pdf, reports, setup
+from app.modules.fees import (
+    challans,
+    discounts,
+    integrity,
+    parent,
+    payments,
+    pdf,
+    reports,
+    setup,
+)
 
 router = APIRouter(tags=["fees"])
 
@@ -32,3 +41,5 @@ router.include_router(reports.router)
 router.include_router(integrity.router)
 
 module = Module(key="fees", router=router)
+# The parent's own view of this module's data: mounted by app.main at /api/v1/parent.
+parent_router = parent.router

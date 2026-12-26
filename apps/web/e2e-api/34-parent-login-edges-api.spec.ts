@@ -230,10 +230,10 @@ test("double click and two tabs: one login, one password that works; a reset end
 test("an open parent session: inactive child is marked, an unlinked child goes, module off closes it", async ({ page }) => {
   const second = await newStudent(A, "Second", { family_id: (await ok("GET", A, `/students/${fam[A]!.student}`)).family.id, guardians: [] });
   await signIn(page, A, fam[A]!.username, fam[A]!.password);
-  await expect(page.getByRole("button", { name: `Second ${RUN}` })).toBeVisible();
+  await expect(page.getByRole("link", { name: `Second ${RUN}` })).toBeVisible();
   await ok("PUT", A, `/students/${second.id}/status`, { status: "inactive" });
   await page.reload();
-  await page.getByRole("button", { name: `Second ${RUN}` }).click();
+  await page.getByRole("link", { name: `Second ${RUN}` }).click();
   await expect(page.getByTestId("child-card")).toContainText(`Second ${RUN}`);
   await expect(page.getByTestId("child-card")).toContainText("Your child is marked as not attending.");
   await noSideScroll(page);
@@ -242,7 +242,7 @@ test("an open parent session: inactive child is marked, an unlinked child goes, 
   await ok("DELETE", A, `/students/${second.id}/guardians/${fam[A]!.guardian}`);
   await page.reload();
   await expect(page.getByTestId("child-card")).toContainText(`Ahmed ${RUN}`);
-  await expect(page.getByRole("button", { name: `Second ${RUN}` })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: `Second ${RUN}` })).toHaveCount(0);
 
   let token = "";
   const code = () => {
@@ -268,7 +268,7 @@ test("an open parent session: inactive child is marked, an unlinked child goes, 
     expect((await req("GET", A, "/parent/children", undefined, live)).status()).toBe(403);
     expect((await req("GET", A, `/students/guardians/${fam[A]!.guardian}/login`)).status()).toBe(403);
     await page.reload();
-    await expect(page.getByText("Parent app is not available")).toBeVisible();
+    await expect(page.getByText("Your children cannot be shown")).toBeVisible();
     await expect(page.getByTestId("child-card")).toHaveCount(0);
     await noSideScroll(page);
   } finally {

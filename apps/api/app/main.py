@@ -13,8 +13,9 @@ from app.core.config import get_settings
 from app.core.db import create_engine
 from app.core.flags import require_flag
 from app.core.modules import mount_modules, require_module
+from app.core.parents import FLAG as PARENT_FLAG
 from app.core.schemas import TENANT_ERRORS, UNAUTHORIZED
-from app.modules import REGISTRY, students
+from app.modules import REGISTRY, attendance, fees, students
 
 logger = logging.getLogger("app")
 
@@ -62,12 +63,15 @@ app.include_router(auth.router)
 app.include_router(api_v1.router)
 app.include_router(iam.router)
 mount_modules(app, REGISTRY)
-app.include_router(
-    students.parent_router,
-    prefix="/api/v1/parent",
-    dependencies=[
-        Depends(require_module(students.module.key)),
-        Depends(require_flag(students.PARENT_FLAG)),
-    ],
-    responses={**TENANT_ERRORS, **UNAUTHORIZED},
-)
+# Each module's parent routes, gated like the module itself plus the parent portal's flag.
+for module, parent_router in (
+    (students.module, students.parent_router),
+    (attendance.module, attendance.parent_router),
+    (fees.module, fees.parent_router),
+):
+    app.include_router(
+        parent_router,
+        prefix="/api/v1/parent",
+        dependencies=[Depends(require_module(module.key)), Depends(require_flag(PARENT_FLAG))],
+        responses={**TENANT_ERRORS, **UNAUTHORIZED},
+    )

@@ -167,6 +167,7 @@ _CHALLANS = (
     "    FROM payment_allocations a WHERE a.challan_id = ch.id) p"
     "  WHERE (CAST(:scope AS uuid[]) IS NULL OR st.branch_id = ANY(:scope))"
     "   AND (CAST(:id AS uuid) IS NULL OR ch.id = :id)"
+    "   AND (CAST(:live AS boolean) IS NULL OR ch.voided_at IS NULL)"  # leave void ones out
     "   AND (CAST(:student AS uuid) IS NULL OR ch.student_id = :student)"
     "   AND (CAST(:period AS text) IS NULL OR ch.period = :period)"
     "   AND (CAST(:cls AS uuid) IS NULL OR c.id = :cls)"
@@ -194,7 +195,7 @@ async def challans(
 ) -> ChallanSet:
     """Challans with computed paid/balance/status. `scope` = branches of the student."""
     params: dict[str, Any] = dict.fromkeys(
-        ("id", "student", "period", "cls", "sec", "session", "q", "status", "overdue")
+        ("id", "student", "period", "cls", "sec", "session", "q", "status", "overdue", "live")
     )
     params.update(filters, today=today, scope=scope, lim=limit, off=offset)
     rows = (await conn.execute(text(_CHALLANS), params)).all()

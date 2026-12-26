@@ -12,7 +12,7 @@ from fastapi import APIRouter
 
 from app.core.modules import Module
 from app.core.rbac import Access, guard
-from app.modules.attendance import records, staff
+from app.modules.attendance import parent, records, staff
 
 router = APIRouter(tags=["attendance"])
 
@@ -26,3 +26,5 @@ router.include_router(records.router)
 router.include_router(staff.router)
 
 module = Module(key="attendance", router=router)
+# The parent's own view of this module's data: mounted by app.main at /api/v1/parent.
+parent_router = parent.router

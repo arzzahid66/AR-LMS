@@ -2,13 +2,15 @@
 
 import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 
 type Item = { href: string; label: string };
 
-export function NavLinks({ items, label, vertical }: { items: Item[]; label: string; vertical?: boolean }) {
+export function NavLinks({ items, label, vertical, keepParam }: { items: Item[]; label: string; vertical?: boolean; keepParam?: string }) {
   const pathname = usePathname();
+  const kept = useSearchParams().get(keepParam ?? "");
+  const query = keepParam && kept ? `?${new URLSearchParams({ [keepParam]: kept })}` : "";
   const navRef = useRef<HTMLElement>(null);
   // Phone menu row scrolls sideways: keep the current page's pill in view (e.g. "Settings" at the end).
   useEffect(() => {
@@ -25,7 +27,7 @@ export function NavLinks({ items, label, vertical }: { items: Item[]; label: str
           return (
             <li key={item.href} className="shrink-0">
               <Link
-                href={item.href}
+                href={`${item.href}${query}`}
                 aria-current={active ? "page" : undefined}
                 className={cn(
                   "flex min-h-11 items-center rounded-md px-3 text-sm font-medium",

@@ -31,4 +31,5 @@ def require_flag(key: str) -> Callable[[CurrentTenantDB], Awaitable[None]]:
         if not await is_enabled(db.session, key):
             raise HTTPException(status_code=403, detail="feature not enabled")
 
+    flag_guard.flag_key = key  # type: ignore[attr-defined]  # lets tests find the guard
     return flag_guard

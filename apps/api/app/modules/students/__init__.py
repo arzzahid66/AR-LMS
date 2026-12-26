@@ -16,4 +16,3 @@ router.include_router(people.item_router)
 module = Module(key="students", router=router)
 # The parent's own view of this module's data: mounted by app.main at /api/v1/parent.
 parent_router = parents.parent_router
-PARENT_FLAG = parents.FLAG

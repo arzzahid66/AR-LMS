@@ -27,24 +27,29 @@ export default async function ParentLayout({ children }: { children: ReactNode }
 }
 
 // API mode: the real parent app. No mock data is read or sent here. A school without the parent app
-// (flag or module off: the API says 403) gets one page and the sign-out button.
+// (flag off) or without the child list (module `students` off): the API says 403, and the parent gets
+// one page and the sign-out button.
 async function ApiParentLayout({ children }: { children: ReactNode }) {
   const t = getT();
   const me = await parentUser("/parent");
   const school = await getCurrentTenant();
   const off = (await getChildren()).kind === "forbidden";
+  const modules = enabledModules(school);
+  const noList = school.feature_flags.includes("parent_portal") && !modules.includes("students");
   const menu = off
     ? []
     : [
         { href: "/parent", label: t("nav.home") },
+        ...(modules.includes("attendance") ? [{ href: "/parent/attendance", label: t("nav.attendance") }] : []),
+        ...(modules.includes("fees") ? [{ href: "/parent/fees", label: t("nav.fees") }] : []),
         { href: "/parent/more", label: t("pp.more") },
       ];
   return (
-    <AppShell role="parent" school={school} menu={menu} signOutAction={logout} owner={await sessionOwner(me.id)}>
+    <AppShell role="parent" school={school} menu={menu} keepParam="child" signOutAction={logout} owner={await sessionOwner(me.id)}>
       {off ? (
         <Card role="alert" className="max-w-md">
-          <CardTitle>{t("pp.off.title")}</CardTitle>
-          <CardDescription>{t("pp.off.body")}</CardDescription>
+          <CardTitle>{t(noList ? "pp.noList.title" : "pp.off.title")}</CardTitle>
+          <CardDescription>{t(noList ? "pp.noList.body" : "pp.off.body")}</CardDescription>
         </Card>
       ) : (
         children

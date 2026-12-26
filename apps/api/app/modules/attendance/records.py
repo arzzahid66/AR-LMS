@@ -147,10 +147,21 @@ class _Section:
         return day == today or (self.office and day < today)
 
 
-async def _term(db: CurrentTenantDB) -> _Term:
-    today = (
+async def school_today(db: CurrentTenantDB) -> date:
+    today: date = (
         await db.session.execute(text("SELECT (now() AT TIME ZONE timezone)::date FROM tenants"))
     ).scalar_one()
+    return today
+
+
+def add_mark(days: dict[date, Status], totals: Counts, day: date, status: Status) -> None:
+    """One mark of one student: the office report and the parent's month count the same way."""
+    days[day] = status
+    setattr(totals, status, getattr(totals, status) + 1)
+
+
+async def current_term(db: CurrentTenantDB) -> _Term:
+    today = await school_today(db)
     row = (
         await db.session.execute(
             text("SELECT id, starts_on, ends_on FROM academic_sessions WHERE is_current")
@@ -274,7 +285,7 @@ async def list_attendance_sections(
     branch_id: UUID | None = None,
 ) -> DayView:
     """A teacher gets their class sections, office staff every section in their branches."""
-    term = await _term(db)
+    term = await current_term(db)
     day = day or term.today
     _check_date(term, day)
     sections = await _sections(db, access, VIEW, branch_id=branch_id)
@@ -324,7 +335,7 @@ async def get_attendance_sheet(
     day: Annotated[date | None, Query(alias="date")] = None,
 ) -> Sheet:
     section = await _section(db, access, VIEW, section_id)
-    term = await _term(db)
+    term = await current_term(db)
     day = day or term.today
     _check_date(term, day)
     return await _sheet(db, access, term, section, day)
@@ -342,7 +353,7 @@ async def save_attendance_sheet(
     """Save the whole sheet (one status per enrolled student). Safe to repeat: unchanged
     rows are not rewritten, so they keep their marked_by and add no audit entry."""
     section = await _section(db, access, MANAGE, section_id)
-    term = await _term(db)
+    term = await current_term(db)
     _check_date(term, body.date)
     if not section.editable(access, body.date, term.today):
         raise HTTPException(status_code=403, detail="only today's attendance can be changed")
@@ -404,7 +415,7 @@ async def get_attendance_report(
     """Per student: status by day and totals, counting only marks made in this section. Lists
     its current students, plus anyone else with such a mark that month (moved out, left)."""
     section = await _section(db, access, VIEW, section_id)
-    term = await _term(db)
+    term = await current_term(db)
     month = month or f"{term.today:%Y-%m}"
     first = date.fromisoformat(f"{month}-01")
     if first > term.today:
@@ -437,8 +448,7 @@ async def get_attendance_report(
                 totals=Counts(),
             )
         if r.status is not None:
-            student.days[r.date] = r.status
-            setattr(student.totals, r.status, getattr(student.totals, r.status) + 1)
+            add_mark(student.days, student.totals, r.date, r.status)
             marked.add(r.date)
     return Report(
         section_id=section.section_id,

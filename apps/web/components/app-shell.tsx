@@ -20,10 +20,13 @@ export function AppShell({
   signOutAction,
   owner,
   menu,
+  keepParam,
   children,
 }: {
   /** API-mode school area: a menu built from the user's permissions instead of the role menu. */
   menu?: { href: string; label: string }[];
+  /** Carried from the address bar into every menu link (the parent's chosen child). */
+  keepParam?: string;
   role: Role;
   school: ShellTenant | null;
   /** API-mode platform console: the signed-in super admin's email (sign out uses the platform action). */
@@ -63,14 +66,14 @@ export function AppShell({
 
       {items.length > 0 ? (
         <div className="border-b md:hidden print:hidden">
-          <NavLinks items={items} label={t("nav.menu")} />
+          <NavLinks items={items} label={t("nav.menu")} keepParam={keepParam} />
         </div>
       ) : null}
 
       <div className="flex flex-1">
         {items.length > 0 ? (
           <aside className="hidden w-60 shrink-0 border-e p-3 md:block print:hidden">
-            <NavLinks items={items} label={t("nav.menu")} vertical />
+            <NavLinks items={items} label={t("nav.menu")} keepParam={keepParam} vertical />
           </aside>
         ) : null}
         <div className="flex min-w-0 flex-1 flex-col">

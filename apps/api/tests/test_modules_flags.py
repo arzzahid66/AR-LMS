@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.flags import require_flag
 from app.core.modules import Module, mount_modules
+from app.core.parents import FLAG, require_child
 from app.main import app, lifespan
 from app.modules import REGISTRY
 from tests.conftest import TEST_USER_ID, School, set_context
@@ -57,8 +58,9 @@ def _guard_keys(dependant: Any) -> set[str]:
     return keys
 
 
-# A portal is another view of a module's data, outside the module's own prefix.
-PORTALS = {"parent": "students"}
+# A portal is another view of modules' data, outside their own prefixes: each of its routes
+# carries the guard of the module whose code serves it.
+PORTALS = {"parent"}
 
 
 def unguarded_routes(target: FastAPI) -> list[str]:
@@ -70,9 +72,50 @@ def unguarded_routes(target: FastAPI) -> list[str]:
         if path.startswith(CORE_PREFIXES):
             continue
         area = path.split("/")[3]
-        if _guard_keys(dependant) != {PORTALS.get(area, area)}:
+        if area in PORTALS:
+            area = dependant.call.__module__.split(".")[2]  # app.modules.<key>.<file>
+        if _guard_keys(dependant) != {area}:
             bad.append(path)
     return bad
+
+
+def unguarded_parent_routes(target: FastAPI) -> list[str]:
+    """Parent routes without the portal's flag, or naming a child without the core check."""
+    bad = []
+    for path, _, dependant in _api_routes(target):
+        if not path.startswith("/api/v1/parent/"):
+            continue
+        calls, stack = [], list(dependant.dependencies)
+        while stack:
+            dep = stack.pop()
+            calls.append(dep.call)
+            stack.extend(dep.dependencies)
+        flagged = any(getattr(c, "flag_key", None) == FLAG for c in calls)
+        child = "{" in path  # any id in the path belongs to a child
+        if not flagged or (child and require_child not in calls):
+            bad.append(path)
+    return bad
+
+
+def test_every_parent_route_checks_the_flag_and_the_child() -> None:
+    assert unguarded_parent_routes(app) == []
+
+
+def test_checker_catches_a_parent_route_without_its_checks() -> None:
+    rogue = APIRouter()
+
+    @rogue.get("/children/{student_id}/no-child-check", dependencies=[Depends(require_flag(FLAG))])
+    async def no_child_check() -> None: ...
+
+    @rogue.get("/challans/{challan_id}", dependencies=[Depends(require_flag(FLAG))])
+    async def no_child_in_path() -> None: ...
+
+    @rogue.get("/children/{student_id}/no-flag", dependencies=[Depends(require_child)])
+    async def no_flag() -> None: ...
+
+    test_app = FastAPI()
+    test_app.include_router(rogue, prefix="/api/v1/parent")
+    assert len(unguarded_parent_routes(test_app)) == 3
 
 
 # ---- registry ----

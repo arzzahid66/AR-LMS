@@ -404,8 +404,14 @@ async def list_challans(
 async def challan_detail(
     db: CurrentTenantDB, access: Access, key: str, challan_id: UUID
 ) -> ChallanDetail:
+    return await detail_in(db, scope_ids(access, key), challan_id)
+
+
+async def detail_in(
+    db: CurrentTenantDB, scope: list[UUID] | None, challan_id: UUID
+) -> ChallanDetail:
+    """`scope` = branches of the student (None: the caller has checked the student itself)."""
     today = await school_today(db.session)
-    scope = scope_ids(access, key)
     found = await challans(db.session, today, scope, id=challan_id)
     if not found.items:
         raise not_found("challan")

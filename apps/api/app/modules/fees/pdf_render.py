@@ -10,9 +10,9 @@ Rendering is a security boundary:
 WeasyPrint needs Pango. Where it is missing (Windows host) the API still starts and these
 endpoints answer 503.
 
-Each API process has two lanes (class prints; single challans and family slips) with their own
-workers. A school may only have a few renders running or waiting in a lane, so one school cannot
-keep the others waiting or fill the queue.
+Each API process has three lanes (class prints; single challans and family slips; parents) with
+their own workers. A school may only have a few renders running or waiting in a lane, so one
+school cannot keep the others waiting or fill the queue.
 """
 
 import asyncio
@@ -238,6 +238,8 @@ class Lane:
 
 SINGLE = Lane("pdf", workers=2, per_school=3, limit=16, timeout=20, keep=True)
 BULK = Lane("pdf-class", workers=1, per_school=1, limit=6, timeout=90, keep=False)
+# Parents have their own lane, so they never take the office's places or render threads.
+PARENT = Lane("pdf-parent", workers=1, per_school=2, limit=8, timeout=20, keep=True)
 
 
 class Ticket:

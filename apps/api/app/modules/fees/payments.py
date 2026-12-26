@@ -363,6 +363,12 @@ async def _students(
     return list((await db.session.execute(text(_STUDENTS), params)).all())
 
 
+async def student_balance(db: CurrentTenantDB, student_id: UUID) -> int:
+    """What the collect page shows as owed. The caller has checked access to the student."""
+    [row] = await _students(db, None, id=student_id)
+    return int(row.balance_minor)
+
+
 async def _student(db: CurrentTenantDB, access: Access, key: str, student_id: UUID) -> Any:
     rows = await _students(db, scope_ids(access, key), id=student_id)
     if not rows:

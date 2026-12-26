@@ -7,11 +7,45 @@ import { getT } from "@/lib/i18n";
 
 type State = { kind: "idle" } | { kind: "working" } | { kind: "ready"; url: string; name: string } | { kind: "error"; message: string };
 
+type Variant = "default" | "outline";
+
+/** An office fee PDF. */
+export function PdfButton({ target, label, variant = "outline" }: { target: PdfTarget; label: string; variant?: Variant }) {
+  const t = getT();
+  return (
+    <PdfDownload
+      href={pdfHref(target)}
+      label={label}
+      variant={variant}
+      waitText={t("pdf.wait")}
+      errorText={(status) => t(pdfErrorKey(status, target.kind))}
+      slowText={t("pdf.err.slow")}
+    />
+  );
+}
+
 /**
- * Download one fee PDF. It is fetched in the page (no new tab), saved at once, and stays as a "Save" link
+ * Download one PDF. It is fetched in the page (no new tab), saved at once, and stays as a "Save" link
  * in case the phone did not save it by itself.
  */
-export function PdfButton({ target, label, variant = "outline" }: { target: PdfTarget; label: string; variant?: "default" | "outline" }) {
+export function PdfDownload({
+  href,
+  label,
+  variant,
+  waitText,
+  retryLabel,
+  errorText,
+  slowText,
+}: {
+  href: string;
+  label: string;
+  variant: Variant;
+  waitText: string;
+  /** The button's text after a failure; the label when not given. */
+  retryLabel?: string;
+  errorText: (status: number) => string;
+  slowText: string;
+}) {
   const t = getT();
   const [state, setState] = useState<State>({ kind: "idle" });
   const busy = useRef(false); // a second tap before the button is redrawn must not start a second file
@@ -30,7 +64,7 @@ export function PdfButton({ target, label, variant = "outline" }: { target: PdfT
     busy.current = true;
     setState({ kind: "working" });
     try {
-      const res = await fetch(pdfHref(target), { cache: "no-store", signal: AbortSignal.timeout(150_000) });
+      const res = await fetch(href, { cache: "no-store", signal: AbortSignal.timeout(150_000) });
       const isPdf = res.headers.get("content-type")?.startsWith("application/pdf");
       if (res.ok && isPdf) {
         const file = { url: URL.createObjectURL(await res.blob()), name: safePdfName(res.headers.get("content-disposition")) };
@@ -41,10 +75,10 @@ export function PdfButton({ target, label, variant = "outline" }: { target: PdfT
         setState({ kind: "ready", ...file });
       } else {
         // A page instead of a file means the sign-in ran out.
-        setState({ kind: "error", message: t(pdfErrorKey(res.ok ? 401 : res.status, target.kind)) });
+        setState({ kind: "error", message: errorText(res.ok ? 401 : res.status) });
       }
     } catch (e) {
-      setState({ kind: "error", message: t(e instanceof Error && e.name === "TimeoutError" ? "pdf.err.slow" : "pdf.err.network") });
+      setState({ kind: "error", message: e instanceof Error && e.name === "TimeoutError" ? slowText : t("pdf.err.network") });
     } finally {
       busy.current = false;
     }
@@ -55,11 +89,11 @@ export function PdfButton({ target, label, variant = "outline" }: { target: PdfT
     <div ref={box} className="flex scroll-my-2 flex-col gap-2 print:hidden">
       <Button type="button" variant={variant} disabled={working} aria-busy={working} onClick={run}>
         {working ? <span aria-hidden className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> : null}
-        {working ? t("pdf.working") : label}
+        {working ? t("pdf.working") : state.kind === "error" ? (retryLabel ?? label) : label}
       </Button>
       {working ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {t("pdf.wait")}
+          {waitText}
         </p>
       ) : null}
       {state.kind === "ready" ? (

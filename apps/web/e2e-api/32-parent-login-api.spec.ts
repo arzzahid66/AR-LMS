@@ -159,15 +159,13 @@ test("the parent signs in, chooses a password and sees only their children", asy
   const card = page.getByTestId("child-card");
   await expect(card).toContainText(`Amna ${RUN}`);
   await expect(card).toContainText(`Grade ${RUN} - A`);
-  await page.getByRole("button", { name: `Bilal ${RUN}` }).click();
+  await page.getByRole("link", { name: `Bilal ${RUN}` }).click();
   await expect(card).toContainText(`Bilal ${RUN}`);
-  expect(new URL(page.url()).search).toBe("");
   await noSideScroll(page);
-  for (const name of ["Fees", "Attendance"]) await expect(page.getByRole("link", { name })).toHaveCount(0);
-  for (const path of ["/parent/fees", "/parent/attendance"]) {
-    await page.goto(path);
-    await expect(page.getByTestId("child-card")).toHaveCount(0);
-  }
+  // city-grammar has module `fees` off (M5 screens: 37-parent-views-api.spec.ts).
+  await expect(page.getByRole("link", { name: "Fees" })).toHaveCount(0);
+  await page.goto("/parent/fees");
+  await expect(page.getByText("Page not found")).toBeVisible();
 
   for (const path of ["/home", "/admin/settings", "/admin/students", `/admin/students/${first.id}`, "/teacher"]) {
     await page.goto(path);
@@ -177,7 +175,7 @@ test("the parent signs in, chooses a password and sees only their children", asy
   // A child who has left still shows, with the status.
   expect((await api.put(`${API}/api/v1/students/${sibling}/status`, { headers, data: { status: "alumni" } })).ok()).toBe(true);
   await page.goto("/parent");
-  await page.getByRole("button", { name: `Bilal ${RUN}` }).click();
+  await page.getByRole("link", { name: `Bilal ${RUN}` }).click();
   await expect(card).toContainText("Your child has left this school.");
 
   await page.getByRole("link", { name: "More" }).first().click();
@@ -239,8 +237,8 @@ test("another branch, removing a guardian, and the admission warning", async ({ 
 
   await signIn(page, username, OWN);
   await expect(page).toHaveURL(/\/parent$/);
-  await expect(page.getByRole("button", { name: `Chand ${RUN}` })).toBeVisible();
-  await expect(page.getByRole("button", { name: `Bilal ${RUN}` })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: `Chand ${RUN}` })).toBeVisible();
+  await expect(page.getByRole("link", { name: `Bilal ${RUN}` })).toHaveCount(0);
 });
 
 test("disable, enable, new password, view only and flag off", async ({ browser, page }) => {
