@@ -112,6 +112,108 @@
         "title": "AcademicSessionUpdate",
         "type": "object"
       },
+      "AlertDay": {
+        "properties": {
+          "children_failed": {
+            "title": "Children Failed",
+            "type": "integer"
+          },
+          "children_no_login": {
+            "title": "Children No Login",
+            "type": "integer"
+          },
+          "children_no_phone": {
+            "title": "Children No Phone",
+            "type": "integer"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChildProblem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "messages": {
+            "$ref": "#/components/schemas/MessageCounts"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "sending_configured": {
+            "title": "Sending Configured",
+            "type": "boolean"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "date",
+          "today",
+          "sending_configured",
+          "messages",
+          "children_failed",
+          "children_no_login",
+          "children_no_phone",
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "title": "AlertDay",
+        "type": "object"
+      },
+      "AlertSettings": {
+        "properties": {
+          "mute_present": {
+            "title": "Mute Present",
+            "type": "boolean"
+          },
+          "phones": {
+            "title": "Phones",
+            "type": "integer"
+          },
+          "public_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public Key"
+          },
+          "sending_configured": {
+            "title": "Sending Configured",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sending_configured",
+          "public_key",
+          "mute_present",
+          "phones"
+        ],
+        "title": "AlertSettings",
+        "type": "object"
+      },
       "Allocation": {
         "properties": {
           "amount_minor": {
@@ -930,6 +1032,50 @@
           "new_password"
         ],
         "title": "ChangePasswordRequest",
+        "type": "object"
+      },
+      "ChildProblem": {
+        "properties": {
+          "admission_no": {
+            "title": "Admission No",
+            "type": "string"
+          },
+          "class_name": {
+            "title": "Class Name",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "problem": {
+            "enum": [
+              "failed",
+              "no_login",
+              "no_phone"
+            ],
+            "title": "Problem",
+            "type": "string"
+          },
+          "section_name": {
+            "title": "Section Name",
+            "type": "string"
+          },
+          "student_id": {
+            "format": "uuid",
+            "title": "Student Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "student_id",
+          "admission_no",
+          "name",
+          "class_name",
+          "section_name",
+          "problem"
+        ],
+        "title": "ChildProblem",
         "type": "object"
       },
       "ClassCreate": {
@@ -3760,6 +3906,17 @@
             "title": "Password",
             "type": "string"
           },
+          "push_endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Push Endpoint"
+          },
           "username": {
             "maxLength": 64,
             "minLength": 1,
@@ -3776,6 +3933,17 @@
       },
       "LogoutRequest": {
         "properties": {
+          "push_endpoint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Push Endpoint"
+          },
           "refresh_token": {
             "anyOf": [
               {
@@ -4167,6 +4335,34 @@
         "title": "Message",
         "type": "object"
       },
+      "MessageCounts": {
+        "properties": {
+          "expired": {
+            "title": "Expired",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "sent": {
+            "title": "Sent",
+            "type": "integer"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "waiting",
+          "sent",
+          "failed",
+          "expired"
+        ],
+        "title": "MessageCounts",
+        "type": "object"
+      },
       "MethodSum": {
         "properties": {
           "bank_minor": {
@@ -4335,6 +4531,19 @@
           "total"
         ],
         "title": "MonthSummary",
+        "type": "object"
+      },
+      "Mute": {
+        "properties": {
+          "mute_present": {
+            "title": "Mute Present",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mute_present"
+        ],
+        "title": "Mute",
         "type": "object"
       },
       "NewLogin": {
@@ -5263,6 +5472,51 @@
         "title": "PaymentLine",
         "type": "object"
       },
+      "PhoneIn": {
+        "properties": {
+          "auth": {
+            "default": "",
+            "title": "Auth",
+            "type": "string"
+          },
+          "endpoint": {
+            "default": "",
+            "title": "Endpoint",
+            "type": "string"
+          },
+          "p256dh": {
+            "default": "",
+            "title": "P256Dh",
+            "type": "string"
+          }
+        },
+        "title": "PhoneIn",
+        "type": "object"
+      },
+      "PhoneOff": {
+        "properties": {
+          "endpoint": {
+            "default": "",
+            "title": "Endpoint",
+            "type": "string"
+          }
+        },
+        "title": "PhoneOff",
+        "type": "object"
+      },
+      "Phones": {
+        "properties": {
+          "phones": {
+            "title": "Phones",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "phones"
+        ],
+        "title": "Phones",
+        "type": "object"
+      },
       "PlanUsage": {
         "description": "The plan's student limit against the school's active students. A warning only: nothing\nis ever refused because of it (RULES R11.1).",
         "properties": {
@@ -6110,6 +6364,21 @@
           "token"
         ],
         "title": "RunBody",
+        "type": "object"
+      },
+      "SchoolAlertSettings": {
+        "properties": {
+          "undo_minutes": {
+            "maximum": 30.0,
+            "minimum": 0.0,
+            "title": "Undo Minutes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "undo_minutes"
+        ],
+        "title": "SchoolAlertSettings",
         "type": "object"
       },
       "SectionCreate": {
@@ -9142,6 +9411,232 @@
         ]
       }
     },
+    "/api/v1/attendance/alerts": {
+      "get": {
+        "description": "How the day's alerts went, and the children whose parents were not reached.",
+        "operationId": "getAttendanceAlerts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertDay"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "School suspended, password change required, or module/feature off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unknown school (host not registered)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Attendance Alerts",
+        "tags": [
+          "attendance"
+        ]
+      }
+    },
+    "/api/v1/attendance/alerts/settings": {
+      "get": {
+        "operationId": "getAttendanceAlertSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchoolAlertSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "School suspended, password change required, or module/feature off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unknown school (host not registered)"
+          }
+        },
+        "summary": "Get Attendance Alert Settings",
+        "tags": [
+          "attendance"
+        ]
+      },
+      "put": {
+        "description": "The undo window. It applies to saves made from now on.",
+        "operationId": "setAttendanceAlertSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SchoolAlertSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchoolAlertSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "School suspended, password change required, or module/feature off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unknown school (host not registered)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Attendance Alert Settings",
+        "tags": [
+          "attendance"
+        ]
+      }
+    },
     "/api/v1/attendance/sections": {
       "get": {
         "description": "A teacher gets their class sections, office staff every section in their branches.",
@@ -10291,7 +10786,7 @@
     },
     "/api/v1/auth/logout": {
       "post": {
-        "description": "Revokes the given refresh token (if it is this user's). The access token simply\nexpires (at most access_token_minutes).",
+        "description": "Revokes the given refresh token (if it is this user's) and stops alerts to the given\nphone. The access token simply expires (at most access_token_minutes).",
         "operationId": "logout",
         "requestBody": {
           "content": {
@@ -14116,6 +14611,305 @@
         "tags": [
           "fees",
           "fees"
+        ]
+      }
+    },
+    "/api/v1/parent/alerts": {
+      "get": {
+        "operationId": "getMyAlertSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertSettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not a parent, or off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not your child"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Alerts are not set up on the server"
+          }
+        },
+        "summary": "Get My Alert Settings",
+        "tags": [
+          "parent"
+        ]
+      }
+    },
+    "/api/v1/parent/alerts/mute": {
+      "put": {
+        "description": "Mutes \"present\" alerts only. Late, half day, absent and corrections cannot be muted.",
+        "operationId": "setMyAlertMute",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Mute"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Mute"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not a parent, or off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not your child"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Alerts are not set up on the server"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set My Alert Mute",
+        "tags": [
+          "parent"
+        ]
+      }
+    },
+    "/api/v1/parent/alerts/phone": {
+      "put": {
+        "description": "Safe to repeat (call it on app start while the browser has a subscription). The phone\nleaves whatever other login had it.",
+        "operationId": "turnOnMyAlerts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Phones"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not a parent, or off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not your child"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Alerts are not set up on the server"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not a supported push subscription"
+          }
+        },
+        "summary": "Turn On My Alerts",
+        "tags": [
+          "parent"
+        ]
+      }
+    },
+    "/api/v1/parent/alerts/phone/off": {
+      "post": {
+        "operationId": "turnOffMyAlerts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneOff"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not a parent, or off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not your child"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Alerts are not set up on the server"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Turn Off My Alerts",
+        "tags": [
+          "parent"
         ]
       }
     },

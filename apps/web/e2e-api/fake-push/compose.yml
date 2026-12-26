@@ -1,0 +1,25 @@
+# Extra compose file for spec 40 on a THROWAWAY stack: a fake push service that answers as
+# fcm.googleapis.com inside this stack's network only. Never use it with the dev stack.
+# 1. FAKE_PUSH_DIR = absolute path of this folder; COMPOSE_PROJECT_NAME = your own stack name;
+#    the VAPID_* values from `python -m scripts.vapid_keys`; the other variables as for the dev stack.
+# 2. Make the short-lived certificates in the built API image (they are git-ignored):
+#    docker run --rm -u root -v "$FAKE_PUSH_DIR:/out" <project>-api python /out/mkcert.py
+# 3. docker compose -f infra/docker-compose.yml -f apps/web/e2e-api/fake-push/compose.yml up -d --scale worker=2
+# 4. Spec 40: FAKE_PUSH=http://127.0.0.1:8718 and the variables named in its header.
+services:
+  worker:
+    volumes:
+      - ${FAKE_PUSH_DIR:?absolute path of this folder}/cacert.pem:/opt/venv/lib/python3.12/site-packages/certifi/cacert.pem:ro
+    depends_on:
+      fakepush:
+        condition: service_started
+  fakepush:
+    image: ${COMPOSE_PROJECT_NAME:?your own stack name}-api
+    command: ["/opt/venv/bin/python", "/out/fake.py"]
+    volumes:
+      - ${FAKE_PUSH_DIR}:/out:ro
+    ports:
+      - "127.0.0.1:${FAKE_PUSH_PORT:-8718}:8080"
+    networks:
+      default:
+        aliases: [fcm.googleapis.com]

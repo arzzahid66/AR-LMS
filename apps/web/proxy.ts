@@ -23,6 +23,8 @@ export async function proxy(request: NextRequest) {
     if (isPlatformPath(request.nextUrl.pathname) !== onPlatform) return notFoundResponse(request);
     if (onPlatform) return NextResponse.next();
   }
+  // The service worker: the same file for everyone. A background update check must never rotate tokens.
+  if (request.nextUrl.pathname === "/sw.js") return NextResponse.next();
   const slug = request.nextUrl.searchParams.get("school");
   if (isPrefetch(request)) return NextResponse.next();
   if (slug === null) return isApiMode() ? refreshIfNeeded(request) : NextResponse.next();

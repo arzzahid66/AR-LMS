@@ -15,6 +15,7 @@ import { REFRESH_COOKIE } from "@/lib/auth/cookies";
 import type { AuthFormState } from "@/lib/auth/form-state";
 import { PASSWORD_MAX, PASSWORD_MIN, apiErrorKey, changePasswordSchema, fieldErrors, forgotSchema, loginSchema, resetPasswordSchema } from "@/lib/auth/schemas";
 import { getT } from "@/lib/i18n";
+import { LEAVING_COOKIE } from "@/lib/parent/push";
 import { isForwardedAction, isPlatformRequest } from "@/lib/platform/request";
 import { isApiMode } from "@/lib/tenant";
 
@@ -25,6 +26,12 @@ const field = (formData: FormData, name: string) => {
   const value = formData.get(name);
   return typeof value === "string" ? value : "";
 };
+
+/** This phone's push address, sent by the browser with sign-in and sign-out (M3): alerts stop for others. */
+function pushEndpoint(formData: FormData | undefined): string | null {
+  const value = formData ? field(formData, "push_endpoint") : "";
+  return value.startsWith("https://") && value.length <= 2000 ? value : null;
+}
 
 const LIMITS = { min: String(PASSWORD_MIN), max: String(PASSWORD_MAX) };
 
@@ -43,7 +50,8 @@ export async function login(_prev: AuthFormState, formData: FormData): Promise<A
   if (!client) return { error: t("auth.err.unavailable"), values };
   let mustChange: boolean;
   try {
-    const { data, error, response } = await client.POST("/api/v1/auth/login", { body: parsed.data, signal: signal() });
+    const body = { ...parsed.data, push_endpoint: pushEndpoint(formData) };
+    const { data, error, response } = await client.POST("/api/v1/auth/login", { body, signal: signal() });
     // 403 is also "school suspended": only this text means an expired temporary password.
     const detail = (error as { detail?: unknown } | undefined)?.detail;
     if (response.status === 403 && typeof detail === "string" && detail.startsWith("this temporary password has expired")) return { error: t("auth.err.expired"), values };
@@ -52,6 +60,7 @@ export async function login(_prev: AuthFormState, formData: FormData): Promise<A
     if (response.status === 503) return { error: t("auth.err.busy"), values };
     if (!data) return { error: t("auth.err.unavailable"), values };
     await setTokenCookies(data);
+    (await cookies()).delete(LEAVING_COOKIE); // an earlier sign-out on this phone is over
     mustChange = data.must_change_password;
   } catch {
     return { error: t("auth.err.unavailable"), values };
@@ -59,12 +68,16 @@ export async function login(_prev: AuthFormState, formData: FormData): Promise<A
   redirect(mustChange ? "/change-password" : "/home");
 }
 
-export async function logout(): Promise<void> {
+export async function logout(formData?: FormData): Promise<void> {
   await requireApiMode();
-  const refresh = (await cookies()).get(REFRESH_COOKIE)?.value;
+  const jar = await cookies();
   try {
     // Revokes the refresh token on the API. The access token dies on its own within 15 minutes.
-    await callWithAuth((c) => c.POST("/api/v1/auth/logout", { body: { refresh_token: refresh ?? null }, signal: signal() }));
+    // The token is read at call time: an expired access token is refreshed first, which rotates it.
+    await callWithAuth((c) => {
+      const body = { refresh_token: jar.get(REFRESH_COOKIE)?.value ?? null, push_endpoint: pushEndpoint(formData) };
+      return c.POST("/api/v1/auth/logout", { body, signal: signal() });
+    });
   } catch (error) {
     unstable_rethrow(error); // redirect() from callWithAuth: already signed out
     // API unreachable: still sign this browser out.

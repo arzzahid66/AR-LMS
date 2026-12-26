@@ -1,3 +1,4 @@
+import { ParentAlerts } from "@/components/parent/api-alerts";
 import { SignOutForm } from "@/components/sign-out-form";
 import { PageHeader } from "@/components/school/bits";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -13,6 +14,7 @@ export async function ApiParentMorePage() {
   return (
     <div className="flex max-w-md flex-col gap-4">
       <PageHeader title={t("pp.more")} />
+      <ParentAlerts />
       <Card className="flex flex-col gap-3">
         <p className="break-all text-sm">{t("auth.home.signedInAs", { username: me.username })}</p>
         {/* Plain <a>: the password page has its own layout. */}

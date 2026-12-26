@@ -67,6 +67,9 @@ services:
       JWT_SECRET: ${JWT_SECRET:?set in .env}
       # Web origin that serves school logos, for PDFs (e.g. http://web:3000). Empty = no logo.
       LOGO_BASE_URL: ${LOGO_BASE_URL:-}
+      # Web Push public key for parent alerts (scripts/vapid_keys.py). Empty = not set up.
+      # The private key is the worker's alone.
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       # Docker Desktop on Windows doesn't forward file events into bind mounts.
       WATCHFILES_FORCE_POLLING: "true"
     volumes:
@@ -93,6 +96,9 @@ services:
       DATABASE_URL: postgresql+asyncpg://fss_app:${FSS_APP_PASSWORD}@pgbouncer:6432/fss
       REDIS_URL: redis://redis:6379/0
       FEE_CHECK_HOUR: ${FEE_CHECK_HOUR:-2}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
     volumes:
       - ../apps/api:/app
     restart: unless-stopped

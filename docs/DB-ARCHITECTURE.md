@@ -199,8 +199,10 @@ All tables below also have `tenant_id` (PK prefix) + audit columns.
 | Table | Columns |
 |---|---|
 | `announcements` | title, body, audience (all/class/section/role), publish_at, created_by |
-| `notifications` | user_id, channel (push/whatsapp/sms/in_app), template, payload jsonb, status, sent_at |
-| `push_subscriptions` | user_id, endpoint, keys jsonb (PWA Web Push) |
+| `attendance_alerts` (built, 0022) | student_id, date, user_id, status, sent_status, state (pending/sent/failed/no_phone/skipped/expired), due_at, attempts, sent_at; one row per child, day and parent login; deleted after 90 days |
+| `attendance_settings` (built, 0022) | undo_minutes (0-30, one row per school) |
+| `notifications` (not built) | user_id, channel (push/whatsapp/sms/in_app), template, payload jsonb, status, sent_at |
+| `push_subscriptions` (built, 0022) | user_id, token_version, endpoint, endpoint_hash, p256dh, auth (one row per phone; `users.mute_present_alerts` holds the mute) |
 | `audit_log` | actor_user_id, action, entity, entity_id, before jsonb, after jsonb, at, ip (append-only, partitioned by month) |
 
 Phase 2/3 tables (exams, results, diary, timetable, salaries, expenses, LMS, question bank, shop) follow the same conventions. Design them when we get there.

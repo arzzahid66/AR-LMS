@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ParentAlerts } from "@/components/parent/api-alerts";
 import { ChildSwitch, PartFailed, childName, loadChild } from "@/components/parent/api-shared";
 import { MARK_TONE } from "@/components/parent/attendance-tones";
 import { Pill } from "@/components/school/bits";
@@ -23,6 +24,7 @@ export async function ApiParentHomePage({ childId }: { childId: string | undefin
       <ChildCard child={child} />
       {modules.includes("attendance") ? <TodayCard child={child} /> : null}
       {modules.includes("fees") ? <FeesCard child={child} /> : null}
+      <ParentAlerts home />
     </div>
   );
 }

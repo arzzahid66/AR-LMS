@@ -1,8 +1,11 @@
 """Background worker: `arq app.worker.WorkerSettings` (its own process, never part of the API).
 
-Two nightly jobs: the fee integrity check, and clearing student uploads nobody imported within
-7 days. It connects as fss_app only (DATABASE_URL) and needs no JWT secret. Arq does not catch up
-a run missed while the worker was down; the school then shows when it was last checked.
+Every 30 seconds it sends the attendance alerts that are due (Web Push; needs VAPID_PRIVATE_KEY
+and VAPID_SUBJECT, which only this process has). Two nightly jobs: the fee integrity check, and a
+cleanup (student uploads nobody imported within 7 days, alert rows older than 90 days).
+It connects as fss_app only (DATABASE_URL) and needs no JWT
+secret. Arq does not catch up a run missed while the worker was down; the school then shows when
+it was last checked.
 """
 
 import json
@@ -15,6 +18,7 @@ from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.db import create_engine
+from app.modules.attendance.alerts import deliver_all, purge_old
 from app.modules.fees.integrity import check_all
 from app.modules.students.imports import purge_expired
 
@@ -52,13 +56,22 @@ async def fee_integrity_check(ctx: dict[Any, Any]) -> dict[str, int]:
     return result  # arq logs it: schools per status
 
 
-async def student_import_cleanup(ctx: dict[Any, Any]) -> int:
-    return await purge_expired(ctx["engine"])
+async def student_import_cleanup(ctx: dict[Any, Any]) -> dict[str, int]:
+    """The nightly cleanup."""
+    return {
+        "imports": await purge_expired(ctx["engine"]),
+        "alerts": await purge_old(ctx["engine"]),
+    }
+
+
+async def attendance_alerts(ctx: dict[Any, Any]) -> dict[str, int]:
+    return await deliver_all(ctx["engine"])
 
 
 class WorkerSettings:
     # cron jobs are unique per scheduled time, so two workers do not both run it
     cron_jobs = [
+        cron(attendance_alerts, second={0, 30}, timeout=600, max_tries=1),
         cron(fee_integrity_check, hour=settings.fee_check_hour, minute=0, timeout=3600),
         cron(student_import_cleanup, hour=settings.fee_check_hour, minute=30, timeout=600),
     ]

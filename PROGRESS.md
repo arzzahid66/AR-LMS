@@ -8,10 +8,10 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 
 ## Current status
 - **Phase:** 1. M1 slices done; demo-sprint cores of M2/M3/M4 done; deferred M4 fee items done; rest of M2/M3 in progress
-- **Now:** demo sprint + `m4-demo-fixes` READY FOR OWNER (see [docs/demo-sprint.md](docs/demo-sprint.md)). M4 deferred slices `m4-fees-discounts`, `m4-fees-reports`, `m4-fees-pdf` and `m4-fees-integrity` (nightly check, R4.6) all READY FOR OWNER. M3 `m3-staff-attendance` READY FOR OWNER; M2 `m2-import`, `m2-owner-decisions`, `m2-parent-login`, `m2-class-parent-logins` READY FOR OWNER. M5 `m5-parent-views` (parents see attendance and fees) READY FOR OWNER. **Next:** rest of M2/M3 (attendance notifications, leave, offline attendance, registration wizard, staff profile, teaching assignments), then M5
+- **Now:** demo sprint + `m4-demo-fixes` READY FOR OWNER (see [docs/demo-sprint.md](docs/demo-sprint.md)). M4 deferred slices `m4-fees-discounts`, `m4-fees-reports`, `m4-fees-pdf` and `m4-fees-integrity` (nightly check, R4.6) all READY FOR OWNER. M3 `m3-staff-attendance` READY FOR OWNER; M2 `m2-import`, `m2-owner-decisions`, `m2-parent-login`, `m2-class-parent-logins` READY FOR OWNER. M5 `m5-parent-views` (parents see attendance and fees) and M3 `m3-attendance-alerts` (phone alerts to parents) READY FOR OWNER. **Next:** M3 leave requests, then offline attendance and the rest of M2 ( offline attendance, registration wizard, staff profile, teaching assignments), then M5
 - **Owner decisions pending:** (1) may a principal grant/remove the admin role (now yes, R2.3 same level; security L1)? (2) keep login counters (`last_login_at`, `failed_login_count`) out of the `users` audit log? (3) should branch-scoped staff with `users.view` see only their branch's users, and should phones be masked (R8)? (now: whole school, unmasked; `m1-school-ui` security L3)
-- **Branch:** `feature/m5-parent-views` (parent views + merged class logins) ← `feature/m2-class-parent-logins` ← `develop` = `feature/m2-parent-login` (parent logins + merged `feature/m2-owner-decisions`) ← `feature/m2-import` (student import + merged `feature/m3-staff-attendance`) ← `feature/m4-fees` ← `feature/m2-academics` ← `feature/m1-auth` ← `feature/phase-0b-foundation` ← `feature/phase-0a-prototype`. Owner wants every finished phase on GitHub (2026-12-25) and pushes it; up to `m2-import`, `m3-staff-attendance` and `m2-parent-login` is pushed, `m2-class-parent-logins` and `m5-parent-views` are not
-- **Blocked on owner:** `git push` of `feature/m2-class-parent-logins` and `feature/m5-parent-views`; check that the untracked `.env.example` holds no real secrets before it is committed (agents may not read it)
+- **Branch:** `feature/m3-attendance-alerts` ← `feature/m5-parent-views` (parent views + merged class logins) ← `feature/m2-class-parent-logins` ← `develop` = `feature/m2-parent-login` (parent logins + merged `feature/m2-owner-decisions`) ← `feature/m2-import` (student import + merged `feature/m3-staff-attendance`) ← `feature/m4-fees` ← `feature/m2-academics` ← `feature/m1-auth` ← `feature/phase-0b-foundation` ← `feature/phase-0a-prototype`. Owner wants every finished phase on GitHub (2026-12-25) and pushes it; up to `m2-import`, `m3-staff-attendance` and `m2-parent-login` is pushed, `m2-class-parent-logins`, `m5-parent-views` and `m3-attendance-alerts` are not
+- **Blocked on owner:** `git push` of `feature/m2-class-parent-logins`, `feature/m5-parent-views` and `feature/m3-attendance-alerts`; three `VAPID_*` values in `.env` (and empty in `.env.example`) for phone alerts; check that the untracked `.env.example` holds no real secrets before it is committed (agents may not read it)
 
 ## Phase checklist
 - [x] Phase 0A: clickable UI prototype approved by owner (2026-12-22)
@@ -38,6 +38,10 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 
 **Parent views open items (low):** parent PDF lane answers 503 when parents of several schools print at once, resize before many schools (V3); if a token is revoked early the chosen child is lost (W1, accepted); attendance shows the current session only.
 
+**Attendance alerts open items (low):** real phone test; school icon is redrawn on every request and an Urdu/emoji short name may fetch a font from outside (W3, before go-live); no "turn off on all my phones" (L5); a worker without the private key is not shown to the office; ten schools with hanging pushes at once fill the send slots; `pillow` CVE-2026-137940 has no fixed version yet; clearing a mark sends no correction (no screen can clear one).
+
+**Lead defaults 2026-12-26, owner may change:** alert text has a time only when saved before 11:00; alert rows are kept 90 days; no alert for leave.
+
 **Answered 2026-12-25 (RULES R11):** cap, discount reasons, reversals, family slip, staff attendance and its report. Still open: only principal/admin approve discounts, never their own request; a one-branch manager sees the whole school's student count.
 
 **Owner questions:** product name (placeholder `FSS LMS` in `apps/web/lib/platform.ts`); may accountants register students (now yes); may schools read audit history (now no).
@@ -47,6 +51,12 @@ Entry format: date · milestone · what changed · decisions · next step (5 bul
 ---
 
 ## Log (current milestone)
+
+### 2026-12-26: M3 attendance alerts to parents (`m3-attendance-alerts`)
+- Saving today's sheet queues one alert per child and parent login; the worker sends it by Web Push after the undo window (0-30 min, default 5), corrections after that; parents turn alerts on per phone and may mute "present" only; office sees waiting/sent/failed/not reached. Flag `attendance_alerts` (off); migration 0022; `VAPID_*` env
+- Pipeline: security PASS (teacher scope and one school delaying others fixed), mobile PASS, qa **READY FOR OWNER**
+- API suite 369 passed; vitest 233; mock e2e 89; API-mode 307 passed + 3 skipped (3 test/setup failures rerun green). Real chain tested with a fake push service (`e2e-api/fake-push`)
+- Not tested: a real phone or push service, iOS, https
 
 ### 2026-12-26: M5 parents see attendance and fees (`m5-parent-views`)
 - Parent home per child (today's mark, dues), attendance month, challans, payments, challan PDF; read only, linked children only, same figures as the office. Flag `parent_portal` + modules `attendance` / `fees`; no migration

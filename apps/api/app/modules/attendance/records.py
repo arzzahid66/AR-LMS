@@ -25,6 +25,7 @@ from app.core.locks import SHORT_LOCK_WAIT
 from app.core.rbac import Access, branch_in_scope, guard, not_found
 from app.core.schemas import ApiError
 from app.core.tenancy import CurrentTenantDB
+from app.modules.attendance import alerts
 
 VIEW = "attendance.view"
 MANAGE = "attendance.manage"
@@ -215,6 +216,11 @@ async def _sections(
     return [_Section(**r._asdict(), office=office is None or r.branch_id in office) for r in rows]
 
 
+async def section_ids(db: CurrentTenantDB, access: Access, key: str) -> list[UUID]:
+    """The sections the caller may use with `key`: the one rule for what a teacher sees."""
+    return [s.section_id for s in await _sections(db, access, key)]
+
+
 async def _section(db: CurrentTenantDB, access: Access, key: str, section_id: UUID) -> _Section:
     found = await _sections(db, access, key, section_id=section_id)
     if not found:
@@ -370,7 +376,7 @@ async def save_attendance_sheet(
         raise HTTPException(status_code=422, detail="a student is not in this section")
     if enrolled - set(ids):
         raise HTTPException(status_code=422, detail="every student needs a status")
-    await db.session.execute(
+    saved = await db.session.execute(
         text(
             "INSERT INTO student_attendance"
             " (enrollment_id, section_id, date, status, marked_by, marked_at)"
@@ -382,6 +388,7 @@ async def save_attendance_sheet(
             "   marked_by = excluded.marked_by, marked_at = excluded.marked_at"
             " WHERE student_attendance.section_id = excluded.section_id"
             "   AND student_attendance.status <> excluded.status"
+            " RETURNING enrollment_id"
         ),
         {
             "d": body.date,
@@ -391,6 +398,7 @@ async def save_attendance_sheet(
             "statuses": [r.status for r in body.records],
         },
     )
+    changed = list(saved.scalars())
     # The student may have moved and been marked by another section during this save; the
     # insert skipped them, so refuse the sheet instead of reporting it as saved.
     skipped = await db.session.execute(
@@ -402,6 +410,8 @@ async def save_attendance_sheet(
     )
     if skipped.first():
         raise HTTPException(status_code=409, detail="a student is not in this section")
+    if body.date == term.today:  # corrections of past days tell nobody
+        await alerts.queue(db, body.date, changed)
     return await _sheet(db, access, term, section, body.date)
 
 

@@ -713,7 +713,8 @@ test("accountant, principal, teacher and parent: buttons, typed URLs and API", a
   const urls = ["/admin/fees", "/admin/fees/setup", "/admin/fees/generate", "/admin/fees/defaulters", collectUrl("voided"), historyUrl("parts"), `/admin/fees/receipts/${live.id}`, `/admin/fees/challans/${unpaid.id}`];
   for (const [who, password] of [[TEACHER, TEACHER_PW], ["parent", PW]] as const) {
     await signIn(page, who, S, password);
-    await expect(page.getByRole("link", { name: "Fees", exact: true })).toHaveCount(0);
+    // a parent has their own "Fees" tab (parent views): neither gets a way into the office screens
+    await expect(page.locator('a[href^="/admin/fees"]')).toHaveCount(0);
     for (const url of urls) {
       await page.goto(url);
       await expect.poll(async () => /\/(home|parent)$/.test(page.url()) || (await page.getByText("No access", { exact: true }).isVisible()), { message: `${who} ${url}` }).toBe(true);

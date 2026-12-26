@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { AppShell } from "@/components/app-shell";
+import { ParentAlertsSync } from "@/components/parent/api-alerts";
 import { SchoolStoreProvider } from "@/components/admin/school-store";
 import { Card, CardDescription, CardTitle } from "@/components/ui/card";
 import { logout } from "@/lib/auth/actions";
@@ -52,7 +53,13 @@ async function ApiParentLayout({ children }: { children: ReactNode }) {
           <CardDescription>{t(noList ? "pp.noList.body" : "pp.off.body")}</CardDescription>
         </Card>
       ) : (
-        children
+        <>
+          {/* Re-sending this phone to the school must not hold back the page. */}
+          <Suspense fallback={null}>
+            <ParentAlertsSync />
+          </Suspense>
+          {children}
+        </>
       )}
     </AppShell>
   );

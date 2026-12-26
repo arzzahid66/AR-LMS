@@ -155,6 +155,7 @@ async def _authenticate(request: Request, session: AsyncSession, tenant_id: UUID
     ):
         raise unauthorized()
     request.state.must_change_password = user.must_change_password
+    request.state.token_version = claims.version
     return claims.user_id
 
 

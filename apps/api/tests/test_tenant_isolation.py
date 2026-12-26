@@ -44,6 +44,9 @@ ACADEMICS_TABLES = (
     "student_attendance",
     "student_imports",
     "staff_attendance",
+    "push_subscriptions",
+    "attendance_alerts",
+    "attendance_settings",
 )
 # Auth token tables: empty after fixtures, filled per school by the token test below.
 TOKEN_TABLES = ("refresh_tokens", "password_reset_tokens")
@@ -182,6 +185,18 @@ async def test_academics_tables_are_isolated(
                 " SELECT id, branch_id, current_date, 'P', :u, now() FROM staff",
                 u=school.user_id,
             )
+            await q(
+                "INSERT INTO push_subscriptions"
+                " (user_id, token_version, endpoint, endpoint_hash, p256dh, auth)"
+                " VALUES (:u, 0, 'e', 'h', 'p', 'a')",
+                u=school.user_id,
+            )
+            await q(
+                "INSERT INTO attendance_alerts (student_id, date, user_id, status, due_at)"
+                " SELECT id, current_date, :u, 'P', now() FROM students",
+                u=school.user_id,
+            )
+            await q("INSERT INTO attendance_settings (undo_minutes) VALUES (5)")
     a, b = two_schools
     for table in ACADEMICS_TABLES:
         assert await _ids(app_engine, None, table) == set(), table

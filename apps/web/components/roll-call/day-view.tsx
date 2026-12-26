@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { Suspense } from "react";
+import { AlertsPanel } from "@/components/roll-call/alerts-panel";
 import { AttendanceProblem } from "@/components/roll-call/bits";
 import { SectionCard, sectionName } from "@/components/roll-call/section-card";
 import { AttendanceTabs } from "@/components/staff-attendance/tabs";
@@ -8,6 +10,8 @@ import { Card, CardDescription } from "@/components/ui/card";
 import { fieldClass } from "@/components/ui/field";
 import { formatDate } from "@/lib/format";
 import { getT } from "@/lib/i18n";
+import { alertsEnabled } from "@/lib/parent/alerts";
+import { pageParam } from "@/lib/parent/views";
 import { isoDate } from "@/lib/roll-call/sheet";
 import { settingsUser } from "@/lib/school/access";
 import { scall, signal } from "@/lib/school/api";
@@ -15,7 +19,7 @@ import { can } from "@/lib/school/permissions";
 import { enabledModules, getCurrentTenant } from "@/lib/tenant";
 
 /** API mode: the office day view. Every section the caller may see, for one date. */
-export async function ApiDayView({ date }: { date?: string }) {
+export async function ApiDayView({ date, alertsPage }: { date?: string; alertsPage?: string }) {
   const t = getT();
   const me = await settingsUser("/admin/attendance");
   if (!can(me.permissions, "attendance.view")) return <NoAccess />;
@@ -23,7 +27,8 @@ export async function ApiDayView({ date }: { date?: string }) {
     scall((c) => c.GET("/api/v1/attendance/sections", { params: { query: { date: isoDate(date) } }, cache: "no-store", signal: signal() })),
     can(me.permissions, "branches.view") ? scall((c) => c.GET("/api/v1/branches", { cache: "no-store", signal: signal() })) : null,
   ]);
-  const staffTab = can(me.permissions, "staff.view") && enabledModules(await getCurrentTenant()).includes("attendance");
+  const school = await getCurrentTenant();
+  const staffTab = can(me.permissions, "staff.view") && enabledModules(school).includes("attendance");
   const header = (
     <>
       <PageHeader title={t("rc.title")} description={t("rc.desc")} />
@@ -79,6 +84,17 @@ export async function ApiDayView({ date }: { date?: string }) {
           ))}
         </ul>
       )}
+      {alertsEnabled(school) ? (
+        // The class list never waits for the alert numbers (slow mobile data).
+        <Suspense fallback={null}>
+          <AlertsPanel
+            date={day.data.date}
+            page={pageParam(alertsPage)}
+            canEdit={can(me.permissions, "settings.manage")}
+            canOpenStudent={can(me.permissions, "students.view")}
+          />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

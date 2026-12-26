@@ -29,6 +29,7 @@ from app.core.passwords import (
     verify_password_async,
 )
 from app.core.permissions import permission_module
+from app.core.push import drop_phone, drop_user_phones
 from app.core.rbac import load_access
 from app.core.schemas import TENANT_ERRORS, UNAUTHORIZED, ApiError
 from app.core.tenancy import (
@@ -70,6 +71,9 @@ OpaqueToken = Annotated[str, Field(min_length=1, max_length=200)]
 class LoginRequest(BaseModel):
     username: Username
     password: Password
+    # This phone's push endpoint, if the browser has one: alerts to another login stop.
+    # No constraints: a validation error would echo the value.
+    push_endpoint: str | None = None
 
 
 class TokenPair(BaseModel):
@@ -87,6 +91,7 @@ class RefreshRequest(BaseModel):
 
 class LogoutRequest(BaseModel):
     refresh_token: OpaqueToken | None = None
+    push_endpoint: str | None = None  # this phone stops getting alerts
 
 
 class MeRole(BaseModel):
@@ -272,6 +277,8 @@ async def _login(body: LoginRequest, request: Request) -> TokenPair | JSONRespon
             ),
             {"uid": user.id, "new_hash": new_hash},
         )
+        if body.push_endpoint:
+            await drop_phone(s, body.push_endpoint, keep_user=user.id)
         return await _issue_tokens(
             s, db.tenant_id, user.id, now.token_version, now.must_change_password
         )
@@ -316,6 +323,7 @@ async def refresh(body: RefreshRequest, db: PublicTenantDB) -> TokenPair | JSONR
     await act_as(s, row.user_id)
     if row.revoked:
         await revoke_refresh_tokens(s, row.user_id)
+        await drop_user_phones(s, row.user_id)  # a stolen session may have turned one on
         return _error(401, INVALID_REFRESH)
     if row.expired or row.status != "active":
         return _error(401, INVALID_REFRESH)
@@ -329,8 +337,10 @@ async def refresh(body: RefreshRequest, db: PublicTenantDB) -> TokenPair | JSONR
 
 @router.post("/logout", operation_id="logout", status_code=204, responses=UNAUTHORIZED)
 async def logout(db: PasswordChangeTenantDB, body: LogoutRequest | None = None) -> Response:
-    """Revokes the given refresh token (if it is this user's). The access token simply
-    expires (at most access_token_minutes)."""
+    """Revokes the given refresh token (if it is this user's) and stops alerts to the given
+    phone. The access token simply expires (at most access_token_minutes)."""
+    if body and body.push_endpoint:
+        await drop_phone(db.session, body.push_endpoint)
     if body and body.refresh_token:
         await db.session.execute(
             text(

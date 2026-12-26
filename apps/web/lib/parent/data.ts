@@ -24,6 +24,9 @@ export type Child = components["schemas"]["ParentChild"];
 export type Challan = components["schemas"]["ParentChallan"];
 export type Payment = components["schemas"]["ParentPayment"];
 
+/** This login's alert settings (flag `attendance_alerts`). Once per request. */
+export const getAlerts = cache(() => scall((c) => c.GET("/api/v1/parent/alerts", { cache: "no-store", signal: signal() })));
+
 const init = () => ({ cache: "no-store" as const, signal: signal() });
 const of = (student_id: string) => ({ ...init(), params: { path: { student_id } } });
 
