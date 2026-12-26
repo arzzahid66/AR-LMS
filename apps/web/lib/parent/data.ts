@@ -33,6 +33,8 @@ const of = (student_id: string) => ({ ...init(), params: { path: { student_id } 
 export const getToday = (child: string) => scall((c) => c.GET("/api/v1/parent/children/{student_id}/attendance/today", of(child)));
 export const getMonth = (child: string, month: string | undefined) =>
   scall((c) => c.GET("/api/v1/parent/children/{student_id}/attendance", { ...init(), params: { path: { student_id: child }, query: { month } } }));
+export const getLeave = (child: string, page: number) =>
+  scall((c) => c.GET("/api/v1/parent/children/{student_id}/leave-requests", { ...init(), params: { path: { student_id: child }, query: { page } } }));
 export const getFees = (child: string) => scall((c) => c.GET("/api/v1/parent/children/{student_id}/fees", of(child)));
 export const getChallans = (child: string, page: number) =>
   scall((c) => c.GET("/api/v1/parent/children/{student_id}/challans", { ...init(), params: { path: { student_id: child }, query: { page } } }));

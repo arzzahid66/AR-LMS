@@ -3,7 +3,9 @@
 # 1. FAKE_PUSH_DIR = absolute path of this folder; COMPOSE_PROJECT_NAME = your own stack name;
 #    the VAPID_* values from `python -m scripts.vapid_keys`; the other variables as for the dev stack.
 # 2. Make the short-lived certificates in the built API image (they are git-ignored):
-#    docker run --rm -u root -v "$FAKE_PUSH_DIR:/out" <project>-api python /out/mkcert.py
+#    MSYS_NO_PATHCONV=1 docker run --rm -u root -v "$FAKE_PUSH_DIR:/out" <project>-api /opt/venv/bin/python /out/mkcert.py
+#    (the variable is for Git Bash; do not go on to step 3 if this fails: Docker would make a
+#    folder named cacert.pem, which then has to be deleted).
 # 3. docker compose -f infra/docker-compose.yml -f apps/web/e2e-api/fake-push/compose.yml up -d --scale worker=2
 # 4. Spec 40: FAKE_PUSH=http://127.0.0.1:8718 and the variables named in its header.
 services:

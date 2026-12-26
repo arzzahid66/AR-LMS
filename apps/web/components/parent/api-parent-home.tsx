@@ -7,6 +7,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
 import { formatDate } from "@/lib/format";
 import { getT } from "@/lib/i18n";
+import { leaveEnabled } from "@/lib/leave/flags";
 import { formatRupees } from "@/lib/money";
 import { getFees, getToday, type Child } from "@/lib/parent/data";
 import { enabledModules, getCurrentTenant } from "@/lib/tenant";
@@ -16,13 +17,14 @@ export async function ApiParentHomePage({ childId }: { childId: string | undefin
   const t = getT();
   const { stop, child, items } = await loadChild("/parent", childId);
   if (!child) return stop;
-  const modules = enabledModules(await getCurrentTenant());
+  const school = await getCurrentTenant();
+  const modules = enabledModules(school);
   return (
     <div className="flex max-w-md flex-col gap-4 [overflow-wrap:anywhere]">
       <h1 className="sr-only">{t("pp.home")}</h1>
       <ChildSwitch items={items} current={child.id} path="/parent" />
       <ChildCard child={child} />
-      {modules.includes("attendance") ? <TodayCard child={child} /> : null}
+      {modules.includes("attendance") ? <TodayCard child={child} leave={leaveEnabled(school)} /> : null}
       {modules.includes("fees") ? <FeesCard child={child} /> : null}
       <ParentAlerts home />
     </div>
@@ -56,7 +58,7 @@ function ChildCard({ child }: { child: Child }) {
   );
 }
 
-async function TodayCard({ child }: { child: Child }) {
+async function TodayCard({ child, leave }: { child: Child; leave: boolean }) {
   const t = getT();
   // A child who is not attending is never "not marked yet": only the history link.
   const today = child.status === "active" ? await getToday(child.id) : null;
@@ -78,6 +80,11 @@ async function TodayCard({ child }: { child: Child }) {
       <Link href={`/parent/attendance?child=${child.id}`} className={buttonVariants({ variant: "outline" })}>
         {t("pp.history")}
       </Link>
+      {leave && child.status === "active" ? (
+        <Link href={`/parent/attendance/leave?child=${child.id}`} className="inline-flex min-h-11 items-center self-center text-sm font-medium underline">
+          {t("lv.open")}
+        </Link>
+      ) : null}
     </Card>
   );
 }

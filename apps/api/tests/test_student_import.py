@@ -26,6 +26,7 @@ from sqlalchemy.pool import AsyncAdaptedQueuePool
 
 from app.core import body as body_reading
 from app.core.config import get_settings
+from app.core.identity import cnic_key, phone_key
 from app.core.tenancy import TenantDB, set_job_context
 from app.core.tokens import create_access_token
 from app.main import app
@@ -36,9 +37,7 @@ from app.modules.students.import_check import (
     MAX_BYTES,
     Snapshot,
     check,
-    cnic_key,
     parse_file,
-    phone_key,
 )
 from tests.conftest import TEST_USER_ID, School, set_context
 from tests.test_students_api import _setup, _user

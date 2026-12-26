@@ -7,6 +7,14 @@ import { defineConfig, devices } from "@playwright/test";
 // Run: `pnpm --filter web e2e:api` (builds, then starts next on :3200 with API_URL + FSS_DEV_TENANT_HEADER=1 + FSS_ENV=local).
 const PORT = Number(process.env.PORT ?? 3200); // PORT=3210 when 3200 is taken by another app
 
+// The defaults are the dev stack. A run against another stack must name both APIs, otherwise a spec could
+// change schools on the dev stack through the platform API (it happened: spec 14, 2026-12-26).
+const platform = process.env.PLATFORM_URL || process.env.PLATFORM_API_URL;
+if (platform) process.env.PLATFORM_URL = process.env.PLATFORM_API_URL = platform; // specs read the first, the web app the second
+if (!process.env.API_URL !== !platform) {
+  throw new Error("Set API_URL and PLATFORM_URL together (your own stack), or neither (the dev stack).");
+}
+
 export default defineConfig({
   testDir: "./e2e-api",
   workers: 1,

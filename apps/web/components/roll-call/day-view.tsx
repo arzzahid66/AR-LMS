@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { AlertsPanel } from "@/components/roll-call/alerts-panel";
 import { AttendanceProblem } from "@/components/roll-call/bits";
+import { LeaveCount } from "@/components/roll-call/leave-count";
 import { SectionCard, sectionName } from "@/components/roll-call/section-card";
 import { AttendanceTabs } from "@/components/staff-attendance/tabs";
 import { NoAccess, PageHeader } from "@/components/school/bits";
@@ -10,6 +11,7 @@ import { Card, CardDescription } from "@/components/ui/card";
 import { fieldClass } from "@/components/ui/field";
 import { formatDate } from "@/lib/format";
 import { getT } from "@/lib/i18n";
+import { leaveEnabled } from "@/lib/leave/flags";
 import { alertsEnabled } from "@/lib/parent/alerts";
 import { pageParam } from "@/lib/parent/views";
 import { isoDate } from "@/lib/roll-call/sheet";
@@ -64,6 +66,11 @@ export async function ApiDayView({ date, alertsPage }: { date?: string; alertsPa
       <p className="text-sm text-muted-foreground">
         {formatDate(day.data.date)} · {t("rc.sectionsMarked", { marked: String(marked), total: String(sections.length) })}
       </p>
+      {leaveEnabled(school) ? (
+        <Suspense fallback={null}>
+          <LeaveCount href="/admin/attendance/leave" />
+        </Suspense>
+      ) : null}
       {sections.length === 0 ? (
         <Card>
           <CardDescription>{t("rc.noSections")}</CardDescription>

@@ -8,8 +8,10 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { formatDate, formatMonth } from "@/lib/format";
 import { getT } from "@/lib/i18n";
+import { leaveEnabled } from "@/lib/leave/flags";
 import { getMonth, type Child } from "@/lib/parent/data";
 import { monthGrid, shiftMonth } from "@/lib/parent/views";
+import { getCurrentTenant } from "@/lib/tenant";
 import { cn } from "@/lib/utils";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
@@ -18,6 +20,7 @@ export async function ApiParentAttendancePage({ childId, month }: { childId: str
   const t = getT();
   const { stop, child, items } = await loadChild("/parent/attendance", childId);
   if (!child) return stop;
+  const leave = leaveEnabled(await getCurrentTenant());
   return (
     <div className="flex max-w-md flex-col gap-4 [overflow-wrap:anywhere]">
       <PageHeader title={t("pp.att.title")} />
@@ -25,6 +28,11 @@ export async function ApiParentAttendancePage({ childId, month }: { childId: str
       <p className="text-base font-semibold">
         <bdi>{childName(child)}</bdi>
       </p>
+      {leave ? (
+        <Link href={`/parent/attendance/leave?child=${child.id}`} className={buttonVariants({ variant: "outline" })}>
+          {t("lv.open")}
+        </Link>
+      ) : null}
       <Month child={child} month={month} />
     </div>
   );

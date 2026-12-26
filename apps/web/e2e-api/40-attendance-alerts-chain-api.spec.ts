@@ -173,6 +173,10 @@ test.beforeAll(async ({ playwright }) => {
     names[school] = sql(school, `SELECT name FROM tenants WHERE id = ${tenant};`);
   }
 });
+// an access token lasts 15 minutes; this file runs longer than that on a slow machine
+test.beforeEach(async () => {
+  for (const school of [A, C]) admins[school] = await login(school, "admin", PW);
+});
 test.afterAll(async () => {
   for (const school of [A, C]) {
     sql(school, `UPDATE tenant_modules SET enabled = true WHERE tenant_id = ${tenant} AND module_key = 'attendance';`);

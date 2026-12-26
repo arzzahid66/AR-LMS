@@ -21,7 +21,9 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
+from app.core.flags import enabled_flags
 from app.core.locks import SHORT_LOCK_WAIT
+from app.core.parents import FLAG as PARENT_FLAG
 from app.core.rbac import Access, branch_in_scope, guard, not_found
 from app.core.schemas import ApiError
 from app.core.tenancy import CurrentTenantDB
@@ -30,6 +32,7 @@ from app.modules.attendance import alerts
 VIEW = "attendance.view"
 MANAGE = "attendance.manage"
 OFFICE = "academics.manage"
+LEAVE_FLAG = "leave_requests"
 
 router = APIRouter(
     tags=["attendance"],
@@ -82,6 +85,8 @@ class SheetStudent(BaseModel):
     roll_no: int | None
     name: str
     status: Status | None  # None = not marked
+    # A leave request covering this day, to pre-select or hint; it never sets `status`.
+    leave: Literal["approved", "pending"] | None = None
 
 
 class Sheet(BaseModel):
@@ -247,6 +252,38 @@ async def _students(
     return [SheetStudent(**r._asdict()) for r in rows]
 
 
+async def _add_leave(
+    db: CurrentTenantDB,
+    access: Access,
+    term: _Term,
+    section_id: UUID,
+    students: list[SheetStudent],
+    day: date,
+) -> None:
+    """Requests that ended before `day` are outside the index range, however many there are.
+    A waiting one is shown only to who may see it now: the child's current section decides."""
+    if not {LEAVE_FLAG, PARENT_FLAG} <= set(await enabled_flags(db.session)):
+        return
+    rows = await db.session.execute(
+        text(
+            "SELECT r.student_id, r.status, e.section_id FROM student_leave_requests r"
+            " JOIN enrollments e ON e.student_id = r.student_id AND e.session_id = :session"
+            " WHERE r.student_id = ANY(:ids) AND r.status IN ('pending', 'approved')"
+            " AND r.to_date >= :d AND r.from_date <= :d"
+        ),
+        {"ids": [s.student_id for s in students], "d": day, "session": term.session_id},
+    )
+    found = rows.all()
+    visible = {section_id}
+    if any(r.status == "pending" and r.section_id != section_id for r in found):
+        visible.update(await section_ids(db, access, VIEW))  # someone moved after being marked
+    leave = {
+        r.student_id: r.status for r in found if r.status == "approved" or r.section_id in visible
+    }
+    for student in students:
+        student.leave = leave.get(student.student_id)
+
+
 async def _check_not_marked_elsewhere(
     db: CurrentTenantDB, term: _Term, section_id: UUID, day: date, ids: list[UUID]
 ) -> None:
@@ -271,6 +308,7 @@ async def _sheet(
     db: CurrentTenantDB, access: Access, term: _Term, section: _Section, day: date
 ) -> Sheet:
     students = await _students(db, term, section.section_id, day)
+    await _add_leave(db, access, term, section.section_id, students, day)
     return Sheet(
         section_id=section.section_id,
         class_name=section.class_name,

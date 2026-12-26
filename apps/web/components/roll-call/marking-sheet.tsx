@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardDescription } from "@/components/ui/card";
 import { getT } from "@/lib/i18n";
 import { saveSheet } from "@/lib/roll-call/actions";
-import { STATUSES, hasEdits, records, statusFor, tally, unsavedCount, type Picks } from "@/lib/roll-call/sheet";
+import { STATUSES, hasEdits, records, statusFor, tally, unsavedCount, type Leave, type Picks, type Status } from "@/lib/roll-call/sheet";
 import { cn } from "@/lib/utils";
 
 type Sheet = components["schemas"]["Sheet"];
@@ -65,11 +65,19 @@ export function MarkingSheet({ sheet }: { sheet: Sheet }) {
     });
   };
 
+  // Approved leave and waiting requests are shown next to the child; only Save writes a mark.
   const name = (s: Sheet["students"][number]) => (
-    <p className="min-w-0 break-words font-medium">
-      {s.roll_no !== null ? <span className="me-2 text-sm tabular-nums text-muted-foreground">{s.roll_no}</span> : null}
-      {s.name}
-    </p>
+    <div className="min-w-0 break-words">
+      <p className="font-medium">
+        {s.roll_no !== null ? <span className="me-2 text-sm tabular-nums text-muted-foreground">{s.roll_no}</span> : null}
+        {s.name}
+      </p>
+      {s.leave ? (
+        <div id={`leave-${s.enrollment_id}`}>
+          <LeaveHint leave={s.leave} saved={s.status} current={editable ? statusFor(s, picks) : s.status} />
+        </div>
+      ) : null}
+    </div>
   );
 
   if (!editable) {
@@ -99,7 +107,7 @@ export function MarkingSheet({ sheet }: { sheet: Sheet }) {
           return (
             <li key={s.enrollment_id} className="flex flex-col gap-1.5 px-3 py-2 md:flex-row md:items-center md:justify-between">
               {name(s)}
-              <div role="group" aria-label={s.name} className="grid shrink-0 grid-cols-5 gap-1.5 md:w-72">
+              <div role="group" aria-label={s.name} aria-describedby={s.leave ? `leave-${s.enrollment_id}` : undefined} className="grid shrink-0 grid-cols-5 gap-1.5 md:w-72">
                 {STATUSES.map((status) => (
                   <button
                     key={status}
@@ -141,7 +149,7 @@ export function MarkingSheet({ sheet }: { sheet: Sheet }) {
           className={cn("rounded-md px-3 py-1 text-sm font-medium", unsaved > 0 ? "bg-warning text-warning-foreground" : "bg-success text-success-foreground")}
         >
           {!marked
-            ? t("rc.state.notSaved")
+            ? t(students.some((s) => !s.status && s.leave === "approved") ? "rc.state.notSavedLeave" : "rc.state.notSaved")
             : unsaved > 0
               ? t("rc.state.unsaved", { count: String(unsaved) })
               : justSaved
@@ -160,4 +168,18 @@ export function MarkingSheet({ sheet }: { sheet: Sheet }) {
       </div>
     </>
   );
+}
+
+function LeaveHint({ leave, saved, current }: { leave: Leave; saved: Status | null; current: Status | null }) {
+  const t = getT();
+  if (leave === "pending") return <p className="text-xs font-medium text-muted-foreground">{t("lv.sheet.asked")}</p>;
+  if (leave !== "approved") return null;
+  if (saved && saved !== "LV" && current !== "LV") {
+    return (
+      <p className="rounded-md bg-warning px-2 py-1 text-xs font-medium text-warning-foreground">
+        {t("lv.sheet.differs", { status: t(`rc.status.${saved}`) })}
+      </p>
+    );
+  }
+  return <span className="inline-block rounded-full border border-current px-2 py-0.5 text-xs font-medium">{t("lv.sheet.approved")}</span>;
 }

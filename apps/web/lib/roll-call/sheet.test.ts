@@ -47,3 +47,20 @@ describe("input checks", () => {
     expect(attendanceErrorKey("something else")).toBeNull();
   });
 });
+
+describe("leave on the sheet", () => {
+  const rows = [
+    { enrollment_id: "a", status: null, leave: "approved" as const },
+    { enrollment_id: "b", status: null, leave: "pending" as const },
+    { enrollment_id: "c", status: "P" as const, leave: "approved" as const },
+  ];
+  it("pre-selects Leave only on an unmarked child with approved leave", () => {
+    expect(rows.map((r) => statusFor(r, {}))).toEqual(["LV", "P", "P"]);
+  });
+  it("counts it as not saved, without asking before leaving", () => {
+    expect(unsavedCount(rows, {})).toBe(2);
+    expect(hasEdits(rows, {})).toBe(false);
+    expect(hasEdits(rows, { a: "P" })).toBe(true);
+    expect(records(rows, {})[0]).toEqual({ enrollment_id: "a", status: "LV" });
+  });
+});

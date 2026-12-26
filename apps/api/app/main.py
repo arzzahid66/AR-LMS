@@ -3,7 +3,11 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -58,6 +62,25 @@ app = FastAPI(
     # (the OpenAPI export runs without DATABASE_URL/JWT_SECRET). Same default as Settings.
     **docs_routes(os.environ.get("APP_ENV", "production")),  # type: ignore[arg-type]
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError) -> Response:
+    """The usual 422 repeats the input, which can't be written as JSON if it holds a lone
+    surrogate, NaN or Infinity (that was a 500). Then the answer leaves the input out."""
+    try:
+        return await request_validation_exception_handler(request, exc)
+    except ValueError:  # UnicodeEncodeError is one too
+        errors = jsonable_encoder(
+            [{"type": e["type"], "loc": e["loc"], "msg": e["msg"]} for e in exc.errors()]
+        )
+        for e in errors:  # a key of the body can be part of `loc`
+            e["loc"] = [
+                p.encode(errors="replace").decode() if isinstance(p, str) else p for p in e["loc"]
+            ]
+        return JSONResponse({"detail": errors}, status_code=422)
+
+
 app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(api_v1.router)

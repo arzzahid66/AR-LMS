@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.body import body_first
 from app.core.flags import require_flag
 from app.core.gate import Gate
+from app.core.identity import phone_key
 from app.core.locks import short_lock_wait
 from app.core.modules import require_module
 from app.core.parents import FLAG, no_store
@@ -44,7 +45,6 @@ from app.core.schemas import ApiError
 from app.core.tenancy import Auth, CurrentTenantDB, tenant_transaction
 from app.core.users import revoke_refresh_tokens
 from app.modules.students.common import DENIED_RESP, current_session_id, scope_ids
-from app.modules.students.import_check import phone_key
 from app.modules.students.people import (
     INSERT_LINK,
     MANAGE,
