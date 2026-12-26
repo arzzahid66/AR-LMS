@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { FormAlert } from "@/components/auth/form-bits";
 import { Pill } from "@/components/school/bits";
+import { Confirm, LoginSlip, useLeaveWarning, type School } from "@/components/students/login-bits";
 import { Button } from "@/components/ui/button";
 import { fieldClass } from "@/components/ui/field";
 import { formatDateTime } from "@/lib/format";
@@ -12,14 +13,13 @@ import { getT } from "@/lib/i18n";
 import { USERNAME_RE } from "@/lib/parent/rules";
 import { createParentLogin, linkSibling, reloadParentLogin, resetParentPassword, setParentLoginEnabled, type GuardianLogin, type LoginResult } from "@/lib/students/parent-actions";
 
-type School = { name: string; logo: string | null };
 type Ask = { kind: "reset" } | { kind: "disable" } | { kind: "close" } | { kind: "link"; id: string; name: string } | null;
 
 const childName = (c: { first_name: string; last_name?: string | null }) => [c.first_name, c.last_name].filter(Boolean).join(" ");
 const SLIP_EVENT = "fss:slip";
 
 /** One guardian's parent-app login, on the student's page. */
-export function ParentLogin({ initial, guardian, school }: { initial: GuardianLogin; guardian: string; school: School }) {
+export function ParentLogin({ initial, guardian, school, canManage }: { initial: GuardianLogin; guardian: string; school: School; canManage: boolean }) {
   const t = getT();
   const gid = initial.guardian_id;
   const [login, setLogin] = useState(initial);
@@ -28,6 +28,7 @@ export function ParentLogin({ initial, guardian, school }: { initial: GuardianLo
   const [error, setError] = useState("");
   const [ask, setAsk] = useState<Ask>(null);
   const [busy, setBusy] = useState(false);
+  const [validUntil, setValidUntil] = useState("");
   const [copied, setCopied] = useState<"yes" | "no" | null>(null);
   const [slip, setSlip] = useState(false);
   const running = useRef(false); // a second tap before the button is redrawn must not send twice
@@ -35,24 +36,9 @@ export function ParentLogin({ initial, guardian, school }: { initial: GuardianLo
   const open = password !== null;
 
   // The password is shown once: ask before anything takes this page away.
+  useLeaveWarning(open);
   useEffect(() => {
-    if (!open) return;
-    const unload = (e: BeforeUnloadEvent) => e.preventDefault();
-    const click = (e: MouseEvent) => {
-      const link = (e.target as Element).closest?.("a[href]");
-      if (!link || link.getAttribute("href")!.startsWith("tel:")) return;
-      if (!window.confirm(getT()("pl.leave"))) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    };
-    window.addEventListener("beforeunload", unload);
-    document.addEventListener("click", click, true);
-    panel.current?.scrollIntoView({ block: "nearest" });
-    return () => {
-      window.removeEventListener("beforeunload", unload);
-      document.removeEventListener("click", click, true);
-    };
+    if (open) panel.current?.scrollIntoView({ block: "nearest" });
   }, [open]);
   // Only one slip is printed: the one whose button was pressed last.
   useEffect(() => {
@@ -79,6 +65,7 @@ export function ParentLogin({ initial, guardian, school }: { initial: GuardianLo
     if (result.kind === "issued") {
       setLogin(result.login);
       setPassword(result.password);
+      setValidUntil(result.validUntil);
       setCopied(null);
     } else if (result.kind === "ok") setLogin(result.login);
     else if (result.kind === "taken") {
@@ -101,7 +88,7 @@ export function ParentLogin({ initial, guardian, school }: { initial: GuardianLo
   const address = typeof window === "undefined" ? "" : window.location.host;
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(`${school.name}\n${t("pl.slip.address")}: ${address}\n${t("auth.username")}: ${login.username}\n${t("auth.password")}: ${password}\n${t("pl.slip.change")}`);
+      await navigator.clipboard.writeText(`${school.name}\n${t("pl.slip.address")}: ${address}\n${t("auth.username")}: ${login.username}\n${t("auth.password")}: ${password}\n${t("pl.slip.change")}\n${t("pl.validUntil", { when: formatDateTime(validUntil) })}`);
       setCopied("yes");
     } catch {
       setCopied("no");
@@ -116,7 +103,9 @@ export function ParentLogin({ initial, guardian, school }: { initial: GuardianLo
   const headOffice = login.needs_head_office; // a child in a branch this user does not manage
   const canCreate = login.state === "none" && login.can_reset;
   const mayPassword = login.can_reset || headOffice; // shown, but disabled when it needs the head office
-  const manager = mayPassword || login.username != null;
+  // The API gives no username for an account with other roles, the same as to someone who only views.
+  const otherRoles = canManage && login.state !== "none" && !login.manageable;
+  const manager = mayPassword || login.manageable || otherRoles;
   const siblings = login.unlinked_siblings ?? [];
   const children = login.children ?? [];
 
@@ -127,7 +116,7 @@ export function ParentLogin({ initial, guardian, school }: { initial: GuardianLo
         <Pill tone={login.state === "active" ? "good" : login.state === "disabled" ? "warn" : "muted"}>{t(`pl.state.${login.state}`)}</Pill>
       </p>
       {login.username ? (
-        <p className="break-all text-muted-foreground">
+        <p className="break-words text-muted-foreground">
           {t("pl.username", { name: login.username })}
           {" · "}
           {login.last_login_at ? t("pl.lastLogin", { when: formatDateTime(login.last_login_at) }) : t("pl.never")}
@@ -153,6 +142,7 @@ export function ParentLogin({ initial, guardian, school }: { initial: GuardianLo
               </dd>
             </div>
           </dl>
+          <p>{t("pl.validUntil", { when: formatDateTime(validUntil) })}</p>
           <div className="grid grid-cols-2 gap-2">
             <Button type="button" variant="outline" onClick={() => void copy()}>
               {t("pl.copy")}
@@ -199,7 +189,7 @@ export function ParentLogin({ initial, guardian, school }: { initial: GuardianLo
             {t("pl.create")}
           </Button>
         ) : null
-      ) : login.username && login.manageable ? (
+      ) : login.manageable ? (
         ask?.kind === "reset" ? (
           <Confirm text={t("pl.reset.ask")} yes={t("pl.reset.yes")} onYes={() => void run(() => resetParentPassword(gid))} onNo={() => setAsk(null)} />
         ) : ask?.kind === "disable" ? (
@@ -224,10 +214,10 @@ export function ParentLogin({ initial, guardian, school }: { initial: GuardianLo
             )}
           </div>
         )
-      ) : login.username ? (
+      ) : otherRoles ? (
         <p className="text-muted-foreground">{t("pl.otherRoles")}</p>
       ) : null}
-      {headOffice && !open ? <p className="break-words text-muted-foreground">{t("pl.headOffice")}</p> : null}
+      {headOffice && !otherRoles && !open ? <p className="break-words text-muted-foreground">{t("pl.headOffice")}</p> : null}
       {error && !open ? (
         <Button type="button" variant="ghost" disabled={busy} onClick={() => void run(() => reloadParentLogin(gid))}>
           {t("pl.checkAgain")}
@@ -251,50 +241,12 @@ export function ParentLogin({ initial, guardian, school }: { initial: GuardianLo
 
       {slip && open
         ? createPortal(
-            <div className="print-slip">
-              <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                {school.logo ? (
-                  // eslint-disable-next-line @next/next/no-img-element -- small school logo from branding
-                  <img src={school.logo} alt="" width={48} height={48} />
-                ) : null}
-                <strong style={{ fontSize: "18pt" }}>{school.name}</strong>
-              </div>
-              <p>{t("pl.slip.title", { name: guardian })}</p>
-              <p>
-                {t("pl.slip.address")}: <strong>{address}</strong>
-              </p>
-              <p>
-                {t("auth.username")}: <strong style={{ fontFamily: "monospace" }}>{login.username}</strong>
-              </p>
-              <p>
-                {t("auth.password")}: <strong style={{ fontFamily: "monospace" }}>{password}</strong>
-              </p>
-              <p>{t("pl.slip.change")}</p>
+            <div className="print-slip print-one">
+              <LoginSlip school={school} slip={{ guardian, children: children.map(childName).join(", "), username: login.username ?? "", password, validUntil }} />
             </div>,
             document.body,
           )
         : null}
-    </div>
-  );
-}
-
-function Confirm({ text, yes, onYes, onNo }: { text: string; yes: string; onYes: () => void; onNo: () => void }) {
-  const t = getT();
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    box.current?.scrollIntoView({ block: "nearest" });
-  }, []);
-  return (
-    <div ref={box} className="flex flex-col gap-2 rounded-md bg-warning p-2 text-warning-foreground">
-      <p className="break-words">{text}</p>
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <Button type="button" className="whitespace-normal" onClick={onYes}>
-          {yes}
-        </Button>
-        <Button type="button" variant="outline" className="text-foreground" onClick={onNo}>
-          {t("common.cancel")}
-        </Button>
-      </div>
     </div>
   );
 }

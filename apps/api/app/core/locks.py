@@ -7,6 +7,7 @@ Routes whose writes can wait behind an import take `dependencies=[SHORT_LOCK_WAI
 
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
+from typing import Any
 
 from fastapi import Depends, HTTPException
 from sqlalchemy.exc import DBAPIError
@@ -18,22 +19,25 @@ IMPORT_RUNNING = "an import is running, try again in a moment"
 
 
 @contextmanager
-def lock_timeout_as_503() -> Iterator[None]:
+def lock_timeout_as_503(detail: str = IMPORT_RUNNING) -> Iterator[None]:
     """The database transaction is dead after a lock timeout, so the request rolls back whole."""
     try:
         yield
     except DBAPIError as exc:
         if getattr(exc.orig, "sqlstate", None) != "55P03":  # lock_not_available
             raise
-        raise HTTPException(
-            status_code=503, detail=IMPORT_RUNNING, headers={"Retry-After": "5"}
-        ) from None
+        raise HTTPException(status_code=503, detail=detail, headers={"Retry-After": "5"}) from None
 
 
-async def _short_lock_wait(db: CurrentTenantDB) -> AsyncIterator[None]:
-    await set_lock_wait(db.session, LOCK_WAIT)  # for this request's transaction only
-    with lock_timeout_as_503():
-        yield
+def short_lock_wait(detail: str) -> Any:
+    """The same short wait with words for what the request is really waiting behind."""
+
+    async def dependency(db: CurrentTenantDB) -> AsyncIterator[None]:
+        await set_lock_wait(db.session, LOCK_WAIT)  # for this request's transaction only
+        with lock_timeout_as_503(detail):
+            yield
+
+    return Depends(dependency, scope="function")
 
 
-SHORT_LOCK_WAIT = Depends(_short_lock_wait, scope="function")
+SHORT_LOCK_WAIT = short_lock_wait(IMPORT_RUNNING)

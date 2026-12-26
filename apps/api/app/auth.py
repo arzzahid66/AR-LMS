@@ -52,6 +52,8 @@ router = APIRouter(prefix="/api/v1/auth", tags=["auth"], responses=TENANT_ERRORS
 
 # The same words for a wrong password, an unknown username and a locked account.
 INVALID_LOGIN = "incorrect username or password, or too many tries"
+# Only after the right password: a wrong one gets INVALID_LOGIN like everyone's.
+EXPIRED_PASSWORD = "this temporary password has expired: ask the school office for a new one"  # noqa: S105 (a message)
 PASSWORD_QUEUE = FairQueue()
 BUSY_RESPONSE: dict[int | str, dict[str, object]] = {
     503: {"model": ApiError, "description": "Too many sign-ins at once (see Retry-After)"}
@@ -157,7 +159,7 @@ async def _set_password(s: AsyncSession, user_id: UUID, password_hash: str) -> i
         await s.execute(
             text(
                 "UPDATE users SET password_hash = :hash, must_change_password = false,"
-                " failed_login_count = 0, locked_until = NULL,"
+                " failed_login_count = 0, locked_until = NULL, temp_password_expires_at = NULL,"
                 " token_version = token_version + 1 WHERE id = :uid RETURNING token_version"
             ),
             {"hash": password_hash, "uid": user_id},
@@ -173,7 +175,8 @@ async def _locked_user(s: AsyncSession, user_id: UUID) -> Row[Any] | None:
         await s.execute(
             text(
                 "SELECT password_hash, status, must_change_password, token_version,"
-                " coalesce(locked_until > now(), false) AS locked"
+                " coalesce(locked_until > now(), false) AS locked,"
+                " coalesce(temp_password_expires_at <= now(), false) AS expired"
                 " FROM users WHERE id = :uid FOR UPDATE"
             ),
             {"uid": user_id},
@@ -185,7 +188,11 @@ async def _locked_user(s: AsyncSession, user_id: UUID) -> Row[Any] | None:
     "/login",
     operation_id="login",
     response_model=TokenPair,
-    responses={401: {"model": ApiError, "description": INVALID_LOGIN}, **BUSY_RESPONSE},
+    responses={
+        401: {"model": ApiError, "description": INVALID_LOGIN},
+        403: {"model": ApiError, "description": "Temporary password expired, or school suspended"},
+        **BUSY_RESPONSE,
+    },
     dependencies=[Depends(public_without_db)],
 )
 async def login(body: LoginRequest, request: Request) -> TokenPair | JSONResponse:
@@ -253,6 +260,8 @@ async def _login(body: LoginRequest, request: Request) -> TokenPair | JSONRespon
                 },
             )
             return _error(401, INVALID_LOGIN)
+        if now.expired:
+            return _error(403, EXPIRED_PASSWORD)
 
         await act_as(s, user.id)
         await s.execute(
@@ -278,18 +287,28 @@ async def refresh(body: RefreshRequest, db: PublicTenantDB) -> TokenPair | JSONR
     """Rotate: the presented refresh token is revoked and a new pair is issued. Presenting
     an already-revoked token (theft or replay) revokes all of that user's sessions."""
     s = db.session
+    token = {"hash": hash_opaque_token(body.refresh_token)}
+    owner = (
+        await s.execute(text("SELECT user_id FROM refresh_tokens WHERE token_hash = :hash"), token)
+    ).scalar_one_or_none()
+    if owner is not None:
+        # The user first, then the token: the order a reset or disable takes them, so the two
+        # can't deadlock. The token is read after, as they left it.
+        await s.execute(text("SELECT 1 FROM users WHERE id = :id FOR KEY SHARE"), {"id": owner})
     row = (
         await s.execute(
             text(
                 "SELECT r.id, r.user_id, r.revoked_at IS NOT NULL AS revoked,"
-                " r.expires_at <= now() AS expired, u.status, u.token_version,"
+                " r.expires_at <= now()"
+                "   OR coalesce(u.temp_password_expires_at <= now(), false) AS expired,"
+                " u.status, u.token_version,"
                 " u.must_change_password"
                 " FROM refresh_tokens r JOIN users u ON u.id = r.user_id"
                 " WHERE r.token_hash = :hash"
                 # A concurrent refresh with the same token waits here, then sees it revoked.
                 " FOR UPDATE OF r"
             ),
-            {"hash": hash_opaque_token(body.refresh_token)},
+            token,
         )
     ).first()
     if row is None:

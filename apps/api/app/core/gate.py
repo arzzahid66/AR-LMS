@@ -20,6 +20,7 @@ BUSY = "the import is busy: try again in a moment"
 
 @dataclass
 class _User:
+    school: Hashable = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     requests: int = 0  # arriving, waiting or running
 
@@ -28,6 +29,7 @@ class _User:
 class _State:
     slots: asyncio.Semaphore
     users: dict[Hashable, _User] = field(default_factory=dict)
+    schools: dict[Hashable, asyncio.Semaphore] = field(default_factory=dict)
 
 
 class Gate:
@@ -38,8 +40,12 @@ class Gate:
         wait: float = 30,
         too_many: str = TOO_MANY,
         busy: str = BUSY,
+        per_school: int | None = None,
     ) -> None:
+        """With `per_school`, keys are (school, user) and one school runs at most that many of
+        the `running` turns."""
         self.running, self.per_user, self.wait = running, per_user, wait
+        self.per_school = per_school
         self.too_many, self.busy = too_many, busy
         # asyncio primitives belong to one event loop (tests run many)
         self._states: WeakKeyDictionary[asyncio.AbstractEventLoop, _State] = WeakKeyDictionary()
@@ -59,6 +65,8 @@ class Gate:
         """Count a user's request; 429 when they already have `per_user` under way."""
         users = self._state().users
         user = users.setdefault(key, _User())
+        if self.per_school and isinstance(key, tuple):
+            user.school = key[0]
         if user.requests >= self.per_user:
             raise HTTPException(status_code=429, detail=self.too_many, headers={"Retry-After": "5"})
         user.requests += 1
@@ -72,12 +80,16 @@ class Gate:
     @asynccontextmanager
     async def turn(self, user: _User) -> AsyncIterator[None]:
         """The user's own turn first, so one user never takes two of the process's slots."""
-        slots = self._state().slots
+        state = self._state()
+        line: list[asyncio.Lock | asyncio.Semaphore] = [user.lock, state.slots]
+        if self.per_school:  # the school's turn before one of the process's
+            school = state.schools.setdefault(user.school, asyncio.Semaphore(self.per_school))
+            line.insert(1, school)
         held: list[asyncio.Lock | asyncio.Semaphore] = []
         try:
             try:
                 async with asyncio.timeout(self.wait):
-                    for one in (user.lock, slots):
+                    for one in line:
                         await one.acquire()
                         held.append(one)
             except TimeoutError:

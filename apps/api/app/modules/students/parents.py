@@ -8,30 +8,42 @@ set it, and kept only as an argon2 hash. These routes never touch a user with an
 
 Whoever sets a password can sign in as the parent, so creating, resetting, enabling and linking
 need students.manage in the branch of EVERY child of that login. Create and reset take a turn
-(GATE) and hash before they open a database connection.
+(GATE) and hash before they open a database connection; who may not set passwords at all is
+refused before the turn. A temporary password works for
+TEMPORARY_DAYS. The batch (one section's primary guardians) follows the same rules row by row.
 """
 
 import re
 import secrets
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.body import body_first
 from app.core.flags import require_flag
 from app.core.gate import Gate
-from app.core.parents import FLAG
+from app.core.locks import short_lock_wait
+from app.core.modules import require_module
+from app.core.parents import FLAG, no_store
 from app.core.passwords import hash_password_async
-from app.core.rbac import Access, grant_role, guard, not_found, require_parent
+from app.core.rbac import (
+    Access,
+    grant_role,
+    guard,
+    not_found,
+    require_parent,
+    require_permission,
+)
 from app.core.schemas import ApiError
-from app.core.tenancy import CurrentTenantDB
+from app.core.tenancy import Auth, CurrentTenantDB, tenant_transaction
 from app.core.users import revoke_refresh_tokens
-from app.modules.students.common import DENIED_RESP, scope_ids
+from app.modules.students.common import DENIED_RESP, current_session_id, scope_ids
 from app.modules.students.import_check import phone_key
 from app.modules.students.people import (
     INSERT_LINK,
@@ -41,14 +53,20 @@ from app.modules.students.people import (
     StudentDetail,
     _detail,
     _family_visible,
+    _resolve_section,
 )
 
 PASSWORDS_PER_HOUR = 100  # temporary passwords (new logins and resets) per office user
+BATCH_PASSWORDS_PER_HOUR = 600  # the same for the class batch: a whole school in a morning
+BATCH_SIZE = 10
+TEMPORARY_DAYS = 14
 OTHER_BRANCH = "this parent has children in another branch: ask the head office"
-# Per process. One at a time per office user, two at once in all, the rest wait here without a
-# database connection.
+BATCH_WAITING = "someone else is making parent logins for this school, try again in a moment"
+# Per process. One at a time per office user and per school, two at once in all, the rest wait
+# here without a database connection.
 GATE = Gate(
     running=2,
+    per_school=1,
     per_user=3,
     wait=10,
     too_many="too many password requests at once: wait for the others to finish",
@@ -59,7 +77,9 @@ _ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 
 # Mounted by app.main at /api/v1/parent, behind module `students` and the flag.
 parent_router = APIRouter(
-    tags=["parent"], responses={403: {"model": ApiError, "description": "Not a parent, or off"}}
+    tags=["parent"],
+    responses={403: {"model": ApiError, "description": "Not a parent, or off"}},
+    dependencies=[Depends(no_store)],
 )
 
 
@@ -99,6 +119,7 @@ class NewLogin(BaseModel):
 class IssuedLogin(BaseModel):
     login: GuardianLogin
     temporary_password: str  # shown once; only its hash is stored
+    valid_until: datetime
 
 
 class UsernameTaken(BaseModel):
@@ -111,9 +132,28 @@ def _new_password() -> str:
 
 
 async def _hash_first(request: Request) -> None:
-    """In the request's turn, before it has a database connection."""
-    password = _new_password()
-    request.state.temporary_password = (password, await hash_password_async(password))
+    """In the request's turn, before it has a database connection: one password, or one per
+    guardian of a batch (one after another, so sign-ins keep their hashing threads)."""
+    count = 1
+    if request.url.path.endswith("/parent-logins"):
+        try:
+            count = min(len((await request.json())["guardians"]), BATCH_SIZE)
+        except (ValueError, KeyError, TypeError):
+            count = 0  # the body is refused below
+    made = []
+    for _ in range(count):
+        password = _new_password()
+        made.append((password, await hash_password_async(password)))
+    request.state.temporary_passwords = made
+
+
+async def _may_set_passwords(request: Request) -> None:
+    """Before the turn: a caller who may not set passwords never queues and costs no hash. The
+    connection goes back at once; the route makes the same checks again."""
+    async with tenant_transaction(request, Auth.USER) as db:
+        await require_module("students")(db)
+        await require_flag(FLAG)(db)
+        await require_permission(MANAGE)(db)
 
 
 router = APIRouter(
@@ -124,8 +164,9 @@ router = APIRouter(
         lambda _: 4096,
         "request too large",
         GATE,
-        frozenset({"create_guardian_login", "reset_guardian_login_password"}),
+        frozenset({"create_guardian_login", "reset_guardian_login_password", "make_parent_logins"}),
         before=_hash_first,
+        check=_may_set_passwords,
     ),
 )
 
@@ -209,23 +250,95 @@ async def _require_every_branch(
         raise HTTPException(status_code=403, detail=OTHER_BRANCH)
 
 
-async def _count_password(db: CurrentTenantDB) -> None:
+async def _count_password(
+    db: CurrentTenantDB, kind: str = "password", count: int = 1, limit: int | None = None
+) -> None:
     """The hourly limit, counted in the database (all processes); a request that fails later
     rolls its count back."""
     used = (
         await db.session.execute(
             text(
-                "INSERT INTO number_sequences (key, last_value) VALUES ('parent_password:' ||"
-                " CAST(:me AS text) || '/' || to_char(now() AT TIME ZONE 'UTC', 'YYYYMMDDHH24'), 1)"
+                "INSERT INTO number_sequences (key, last_value) VALUES ('parent_' ||"
+                " CAST(:kind AS text) || ':' || CAST(:me AS text) || '/' ||"
+                " to_char(now() AT TIME ZONE 'UTC', 'YYYYMMDDHH24'), :n)"
                 " ON CONFLICT (tenant_id, key)"
-                " DO UPDATE SET last_value = number_sequences.last_value + 1"
+                " DO UPDATE SET last_value = number_sequences.last_value + :n"
                 " RETURNING last_value"
             ),
-            {"me": str(db.user_id)},
+            {"kind": kind, "me": str(db.user_id), "n": count},
         )
     ).scalar_one()
-    if used > PASSWORDS_PER_HOUR:
+    if used > (limit or PASSWORDS_PER_HOUR):
         raise HTTPException(status_code=429, detail="too many passwords set, try again later")
+
+
+async def _require_parent_role(db: CurrentTenantDB) -> None:
+    """The system role `parent` exists and carries no permission, or no login is made."""
+    permissions = (
+        await db.session.execute(
+            text(
+                "SELECT (SELECT count(*) FROM role_permissions p WHERE p.role_id = r.id)"
+                " FROM roles r WHERE r.key = 'parent' AND r.is_system"
+            )
+        )
+    ).scalar_one_or_none()
+    if permissions is None:
+        raise HTTPException(status_code=409, detail="the parent role is missing")
+    if permissions:
+        raise HTTPException(
+            status_code=409, detail="the parent role has office permissions; remove them first"
+        )
+
+
+async def _insert_parent(
+    s: AsyncSession, guardian_id: UUID, username: str, password_hash: str
+) -> datetime | None:
+    """A new parent user for the guardian; the password's expiry, or None (nothing written)
+    when the username is taken."""
+    row = (
+        await s.execute(
+            text(
+                "INSERT INTO users (username, password_hash, must_change_password,"
+                " temp_password_expires_at) VALUES (:u, :h, true,"
+                " now() + make_interval(days => :days))"
+                " ON CONFLICT DO NOTHING RETURNING id, temp_password_expires_at AS valid_until"
+            ),
+            {"u": username, "h": password_hash, "days": TEMPORARY_DAYS},
+        )
+    ).first()
+    if row is None:
+        return None
+    await grant_role(s, row.id, "parent")
+    await s.execute(
+        text("UPDATE guardians SET user_id = :u WHERE id = :g"), {"u": row.id, "g": guardian_id}
+    )
+    valid_until: datetime = row.valid_until
+    return valid_until
+
+
+async def _set_temporary_password(s: AsyncSession, user_id: UUID, password_hash: str) -> datetime:
+    """Replace the password: every session and reset link of the user stops working."""
+    valid_until: datetime = (
+        await s.execute(
+            text(
+                "UPDATE users SET password_hash = :h, must_change_password = true,"
+                " temp_password_expires_at = now() + make_interval(days => :days),"
+                " failed_login_count = 0, locked_until = NULL,"
+                " token_version = token_version + 1 WHERE id = :id"
+                " RETURNING temp_password_expires_at"
+            ),
+            {"h": password_hash, "id": user_id, "days": TEMPORARY_DAYS},
+        )
+    ).scalar_one()
+    await revoke_refresh_tokens(s, user_id)
+    await s.execute(
+        text(
+            "UPDATE password_reset_tokens SET used_at = now()"
+            " WHERE user_id = :id AND used_at IS NULL"
+        ),
+        {"id": user_id},
+    )
+    return valid_until
 
 
 async def _login_state(
@@ -274,10 +387,11 @@ async def _login_state(
             if every_branch:
                 out.suggested_username = await _suggest_username(db, g.phone, g.family_no)
         else:
-            out.username = user.username
             out.must_change_password = user.must_change_password
             out.last_login_at = user.last_login_at
             out.manageable = await _parent_only(db, g.user_id)
+            # an account with other roles is staff's: its sign-in name is not shown here
+            out.username = user.username if out.manageable else None
             out.can_reset = out.manageable and every_branch
     return out
 
@@ -317,43 +431,19 @@ async def create_guardian_login(
     if g.user_id is not None:
         raise HTTPException(status_code=409, detail="this guardian already has a login")
     await _require_every_branch(db, access, g.id, None)
-    if (
-        await s.execute(
-            text(
-                "SELECT 1 FROM roles r JOIN role_permissions p ON p.role_id = r.id"
-                " WHERE r.key = 'parent' AND r.is_system LIMIT 1"
-            )
-        )
-    ).first():
-        raise HTTPException(
-            status_code=409, detail="the parent role has office permissions; remove them first"
-        )
+    await _require_parent_role(db)
 
     username = body.username or await _suggest_username(db, g.phone, g.family_no)
-    password, password_hash = request.state.temporary_password
-    user_id = (
-        await s.execute(
-            text(
-                "INSERT INTO users (username, password_hash, must_change_password)"
-                " VALUES (:u, :h, true) ON CONFLICT DO NOTHING RETURNING id"
-            ),
-            {"u": username, "h": password_hash},
-        )
-    ).scalar_one_or_none()
-    if user_id is None:  # nothing was written
+    password, password_hash = request.state.temporary_passwords[0]
+    made = await _insert_parent(s, g.id, username, password_hash)
+    if made is None:  # nothing was written
         suggestion = await _suggest_username(db, g.phone, g.family_no)
         taken = UsernameTaken(detail="username already taken", suggested_username=suggestion)
         return JSONResponse(status_code=409, content=taken.model_dump())
     await _count_password(db)
-    await grant_role(s, user_id, "parent")
-    await s.execute(
-        text("UPDATE guardians SET user_id = :u WHERE id = :g"), {"u": user_id, "g": g.id}
-    )
     login = await _login_state(db, access, guardian_id, MANAGE)
-    if not login.manageable:  # the school has no system `parent` role: create nothing
-        raise HTTPException(status_code=409, detail="the parent role is missing")
     response.headers["Cache-Control"] = "no-store"
-    return IssuedLogin(login=login, temporary_password=password)
+    return IssuedLogin(login=login, temporary_password=password, valid_until=made)
 
 
 async def _locked_account(
@@ -398,26 +488,13 @@ async def reset_guardian_login_password(
     s = db.session
     user = await _locked_account(db, access, guardian_id)
     await _count_password(db)
-    password, password_hash = request.state.temporary_password
-    await s.execute(
-        text(
-            "UPDATE users SET password_hash = :h, must_change_password = true,"
-            " failed_login_count = 0, locked_until = NULL,"
-            " token_version = token_version + 1 WHERE id = :id"
-        ),
-        {"h": password_hash, "id": user.id},
-    )
-    await revoke_refresh_tokens(s, user.id)
-    await s.execute(
-        text(
-            "UPDATE password_reset_tokens SET used_at = now()"
-            " WHERE user_id = :id AND used_at IS NULL"
-        ),
-        {"id": user.id},
-    )
+    password, password_hash = request.state.temporary_passwords[0]
+    valid_until = await _set_temporary_password(s, user.id, password_hash)
     response.headers["Cache-Control"] = "no-store"
     return IssuedLogin(
-        login=await _login_state(db, access, guardian_id, MANAGE), temporary_password=password
+        login=await _login_state(db, access, guardian_id, MANAGE),
+        temporary_password=password,
+        valid_until=valid_until,
     )
 
 
@@ -520,6 +597,250 @@ async def unlink_guardian(
             {"s": student_id},
         )
     return await _detail(db, access, student_id, MANAGE)
+
+
+# ---------------------------------------------------------------- a class section at once
+
+RowStatus = Literal["none", "never_signed_in", "active", "disabled", "blocked"]
+BlockedReason = Literal["other_branch", "other_roles"]
+
+
+class BatchChild(BaseModel):
+    id: UUID
+    admission_no: str
+    first_name: str
+    last_name: str | None
+
+
+class ParentLoginRow(BaseModel):
+    guardian_id: UUID
+    first_name: str
+    last_name: str | None
+    relation: str
+    status: RowStatus
+    blocked_reason: BlockedReason | None
+    username: str | None
+    valid_until: datetime | None  # of an unchanged temporary password; send back in the batch
+    children: list[BatchChild]  # this guardian's children in this section
+
+
+class ParentLoginList(BaseModel):
+    class_name: str
+    section_name: str
+    counts: dict[RowStatus, int]
+    rows: list[ParentLoginRow]
+
+
+class BatchGuardian(BaseModel):
+    guardian_id: UUID
+    # The row's `valid_until` as listed (null for status "none"): a password set since then
+    # by someone else is left alone, so their slip keeps working.
+    seen_valid_until: datetime | None = None
+
+
+class ParentLoginBatch(BaseModel):
+    section_id: UUID
+    guardians: list[BatchGuardian] = Field(min_length=1, max_length=BATCH_SIZE)
+
+
+class BatchResult(BaseModel):
+    guardian_id: UUID
+    outcome: Literal["issued", "skipped"]
+    reason: (
+        Literal[
+            "not_in_section",
+            "active",
+            "disabled",
+            "other_branch",
+            "other_roles",
+            "changed",
+            "username_taken",
+        ]
+        | None
+    ) = None
+    username: str | None = None
+    temporary_password: str | None = None
+    valid_until: datetime | None = None
+
+
+# The primary guardians of a section's enrolled, active students, with what decides the status.
+_SECTION_GUARDIANS = text(
+    "SELECT g.id, g.first_name, g.last_name, g.relation, g.phone, f.family_no, g.user_id,"
+    " u.username, u.status, u.temp_password_expires_at AS valid_until,"
+    # a temporary password nobody has signed in with since it was set, or one that ran out
+    " coalesce(u.must_change_password AND (u.last_login_at IS NULL"
+    "   OR u.last_login_at < u.temp_password_expires_at - make_interval(days => :days)"
+    "   OR u.temp_password_expires_at <= now()), false) AS unused,"
+    " coalesce((SELECT bool_and(r.key = 'parent' AND r.is_system AND NOT EXISTS"
+    "   (SELECT 1 FROM role_permissions p WHERE p.role_id = r.id))"
+    "   FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = g.user_id),"
+    "   false) AS parent_only,"
+    " CAST(:scope AS uuid[]) IS NOT NULL AND EXISTS (SELECT 1 FROM student_guardians x"
+    "   JOIN guardians gx ON gx.id = x.guardian_id JOIN students s ON s.id = x.student_id"
+    "   WHERE (gx.id = g.id OR gx.user_id = g.user_id) AND NOT s.branch_id = ANY(:scope))"
+    "   AS other_branch,"
+    " (SELECT json_agg(json_build_object('id', s.id, 'admission_no', s.admission_no,"
+    "     'first_name', s.first_name, 'last_name', s.last_name)"
+    "     ORDER BY s.first_name, s.last_name, s.id)"
+    "   FROM student_guardians x JOIN students s ON s.id = x.student_id"
+    "   JOIN enrollments e ON e.student_id = s.id"
+    "   WHERE x.guardian_id = g.id AND s.status = 'active' AND e.section_id = :sec"
+    "   AND e.session_id = :session AND e.status = 'enrolled') AS children"
+    " FROM guardians g JOIN families f ON f.id = g.family_id"
+    " LEFT JOIN users u ON u.id = g.user_id"
+    " WHERE g.id IN (SELECT x.guardian_id FROM student_guardians x"
+    "   JOIN students s ON s.id = x.student_id JOIN enrollments e ON e.student_id = s.id"
+    "   WHERE x.is_primary AND s.status = 'active' AND e.section_id = :sec"
+    "   AND e.session_id = :session AND e.status = 'enrolled')"
+    " ORDER BY g.first_name, g.last_name, g.id"
+)
+
+
+async def _section_guardians(db: CurrentTenantDB, access: Access, section_id: UUID) -> list[Any]:
+    rows = await db.session.execute(
+        _SECTION_GUARDIANS,
+        {
+            "sec": section_id,
+            "session": await current_session_id(db),
+            "scope": scope_ids(access, MANAGE),
+            "days": TEMPORARY_DAYS,
+        },
+    )
+    return list(rows.all())
+
+
+def _row_status(r: Any) -> tuple[RowStatus, BlockedReason | None]:
+    if r.other_branch:
+        return "blocked", "other_branch"
+    if r.user_id is None:
+        return "none", None
+    if not r.parent_only:
+        return "blocked", "other_roles"
+    if r.status != "active":
+        return "disabled", None
+    return ("never_signed_in" if r.unused else "active"), None
+
+
+@router.get("/parent-logins", operation_id="listParentLogins")
+async def list_parent_logins(
+    section_id: UUID,
+    db: CurrentTenantDB,
+    access: Annotated[Access, guard(MANAGE)],
+    response: Response,
+) -> ParentLoginList:
+    await _resolve_section(db, access, section_id)  # 404 outside your branches
+    names = (
+        await db.session.execute(
+            text(
+                "SELECT c.name AS class_name, s.name AS section_name FROM sections s"
+                " JOIN classes c ON c.id = s.class_id WHERE s.id = :id"
+            ),
+            {"id": section_id},
+        )
+    ).one()
+    counts: dict[RowStatus, int] = dict.fromkeys(get_args(RowStatus), 0)
+    rows = []
+    for r in await _section_guardians(db, access, section_id):
+        status, reason = _row_status(r)
+        counts[status] += 1
+        rows.append(
+            ParentLoginRow(
+                guardian_id=r.id,
+                first_name=r.first_name,
+                last_name=r.last_name,
+                relation=r.relation,
+                status=status,
+                blocked_reason=reason,
+                username=None if status == "blocked" else r.username,
+                valid_until=None if status == "blocked" else r.valid_until,
+                children=r.children,
+            )
+        )
+    response.headers["Cache-Control"] = "no-store"  # usernames are often phone numbers
+    return ParentLoginList(**names._asdict(), counts=counts, rows=rows)
+
+
+@router.post(
+    "/parent-logins",
+    operation_id="makeParentLogins",
+    responses={
+        429: {"model": ApiError, "description": "Too many password requests (now or this hour)"},
+        503: {"model": ApiError, "description": "Busy, try again (see Retry-After)"},
+    },
+    dependencies=[short_lock_wait(BATCH_WAITING)],
+)
+async def make_parent_logins(
+    body: ParentLoginBatch,
+    db: CurrentTenantDB,
+    access: Annotated[Access, guard(MANAGE)],
+    request: Request,
+    response: Response,
+) -> list[BatchResult]:
+    """New logins (status "none") and new temporary passwords ("never_signed_in"); every other
+    row is skipped with the reason. One transaction, one result per guardian, in request order."""
+    s = db.session
+    await _resolve_section(db, access, body.section_id)
+    await _require_parent_role(db)
+    wanted = {g.guardian_id: g.seen_valid_until for g in body.guardians}
+    # One batch per school at a time (two can't cross on usernames or overwrite each other);
+    # then every row it may write, in id order, before it writes any.
+    await s.execute(
+        text(
+            "SELECT pg_advisory_xact_lock(hashtextextended("
+            "'parent_logins:' || current_setting('app.tenant_id'), 0))"
+        )
+    )
+    ids = {"ids": list(wanted)}
+    await s.execute(
+        text("SELECT 1 FROM guardians WHERE id = ANY(:ids) ORDER BY id FOR NO KEY UPDATE"), ids
+    )
+    await s.execute(
+        text(
+            "SELECT 1 FROM users WHERE id IN (SELECT user_id FROM guardians WHERE id = ANY(:ids))"
+            " ORDER BY id FOR UPDATE"
+        ),
+        ids,
+    )
+    found = {r.id: r for r in await _section_guardians(db, access, body.section_id)}
+    passwords = iter(request.state.temporary_passwords)
+    results: dict[UUID, BatchResult] = {}
+    for guardian_id, seen in wanted.items():
+        result = results[guardian_id] = BatchResult(guardian_id=guardian_id, outcome="skipped")
+        r = found.get(guardian_id)
+        if r is None:
+            result.reason = "not_in_section"
+            continue
+        status, blocked = _row_status(r)
+        if status == "blocked":
+            result.reason = blocked
+            continue
+        if status == "active" or status == "disabled":
+            result.reason = status
+            continue
+        if r.valid_until != seen:
+            result.reason = "changed"
+            continue
+        password, password_hash = next(passwords)
+        if status == "none":
+            username, valid_until = r.username, None
+            for _ in range(3):  # a single create outside the batch may take the name meanwhile
+                username = await _suggest_username(db, r.phone, r.family_no)
+                valid_until = await _insert_parent(s, guardian_id, username, password_hash)
+                if valid_until:
+                    break
+            if valid_until is None:
+                result.reason = "username_taken"
+                continue
+        else:
+            username = r.username
+            valid_until = await _set_temporary_password(s, r.user_id, password_hash)
+        result.outcome, result.username = "issued", username
+        result.temporary_password, result.valid_until = password, valid_until
+    issued = sum(x.outcome == "issued" for x in results.values())
+    if issued:
+        await _count_password(db, "batch", issued, BATCH_PASSWORDS_PER_HOUR)
+    response.headers["Cache-Control"] = "no-store"
+    return list(results.values())
 
 
 # ---------------------------------------------------------------- the parent's own view

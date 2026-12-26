@@ -15,7 +15,7 @@ import { isApiMode } from "@/lib/tenant";
 export type GuardianLogin = components["schemas"]["GuardianLogin"];
 
 export type LoginResult =
-  | { kind: "issued"; login: GuardianLogin; password: string }
+  | { kind: "issued"; login: GuardianLogin; password: string; validUntil: string }
   | { kind: "ok"; login: GuardianLogin }
   | { kind: "taken"; suggested: string }
   /** `login` is how things stand now, when we could ask. */
@@ -67,7 +67,7 @@ export async function createParentLogin(guardianId: string, username: string): P
   return write(
     guardianId,
     (c) => c.POST("/api/v1/students/guardians/{guardian_id}/login", { params: { path: { guardian_id: guardianId } }, body: { username }, signal: writeSignal() }),
-    (data) => ({ kind: "issued", login: data.login, password: data.temporary_password }),
+    (data) => ({ kind: "issued", login: data.login, password: data.temporary_password, validUntil: data.valid_until }),
   );
 }
 
@@ -77,7 +77,7 @@ export async function resetParentPassword(guardianId: string): Promise<LoginResu
   return write(
     guardianId,
     (c) => c.POST("/api/v1/students/guardians/{guardian_id}/login/reset-password", { params: { path: { guardian_id: guardianId } }, signal: writeSignal() }),
-    (data) => ({ kind: "issued", login: data.login, password: data.temporary_password }),
+    (data) => ({ kind: "issued", login: data.login, password: data.temporary_password, validUntil: data.valid_until }),
   );
 }
 

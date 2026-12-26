@@ -139,11 +139,20 @@ async def _authenticate(request: Request, session: AsyncSession, tenant_id: UUID
         raise unauthorized()
     user = (
         await session.execute(
-            text("SELECT status, token_version, must_change_password FROM users WHERE id = :id"),
+            text(
+                "SELECT status, token_version, must_change_password,"
+                " coalesce(temp_password_expires_at <= now(), false) AS expired"
+                " FROM users WHERE id = :id"
+            ),
             {"id": claims.user_id},
         )
     ).first()  # RLS: only this school's users are visible
-    if user is None or user.status != "active" or user.token_version != claims.version:
+    if (
+        user is None
+        or user.status != "active"
+        or user.token_version != claims.version
+        or user.expired  # a session opened with a temporary password ends with it
+    ):
         raise unauthorized()
     request.state.must_change_password = user.must_change_password
     return claims.user_id

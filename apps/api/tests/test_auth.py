@@ -299,6 +299,27 @@ async def test_refresh_rotates_and_detects_reuse(
     assert (await refresh(a, "no-such-token")).status_code == 401
 
 
+async def test_refresh_during_a_reset_waits_for_it_without_deadlock(
+    client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
+) -> None:
+    a, _ = two_schools
+    token = (await _login(client, a)).json()["refresh_token"]
+    async with owner_engine.begin() as conn:
+        await set_context(conn, a.id, TEST_USER_ID)
+        await conn.execute(text("SET LOCAL lock_timeout = '3s'"))
+        # what a reset does: lock the user, later revoke the tokens
+        await conn.execute(text("SELECT 1 FROM users WHERE id = :u FOR UPDATE"), {"u": a.user_id})
+        refresh = asyncio.create_task(
+            client.post(
+                "/api/v1/auth/refresh", headers={"Host": a.host}, json={"refresh_token": token}
+            )
+        )
+        await asyncio.sleep(0.5)
+        assert not refresh.done()
+        await conn.execute(text("UPDATE refresh_tokens SET revoked_at = now()"))
+    assert (await refresh).status_code == 401
+
+
 async def test_expired_refresh_token_is_401(
     client: httpx.AsyncClient, owner_engine: AsyncEngine, two_schools: tuple[School, School]
 ) -> None:
@@ -761,3 +782,7 @@ async def test_every_failed_login_does_the_same_work(
     assert await audit_rows() == before  # nothing to fill with made-up names
     assert await work(TEST_USERNAME) == unknown
     assert await audit_rows() == before + 1  # a real wrong password is still on record
+    async with owner_engine.begin() as conn:
+        await set_context(conn, a.id, TEST_USER_ID)
+        await conn.execute(text("UPDATE users SET temp_password_expires_at = now()"))
+    assert await work(TEST_USERNAME) == unknown  # an expired temporary password too

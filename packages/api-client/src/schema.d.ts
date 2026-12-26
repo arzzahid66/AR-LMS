@@ -1543,6 +1543,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/students/parent-logins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Parent Logins */
+        get: operations["listParentLogins"];
+        put?: never;
+        /**
+         * Make Parent Logins
+         * @description New logins (status "none") and new temporary passwords ("never_signed_in"); every other
+         *     row is skipped with the reason. One transaction, one result per guardian, in request order.
+         */
+        post: operations["makeParentLogins"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/students/plan-usage": {
         parameters: {
             query?: never;
@@ -2068,6 +2090,51 @@ export interface components {
             role_id: string;
             /** Role Key */
             role_key: string;
+        };
+        /** BatchChild */
+        BatchChild: {
+            /** Admission No */
+            admission_no: string;
+            /** First Name */
+            first_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Last Name */
+            last_name: string | null;
+        };
+        /** BatchGuardian */
+        BatchGuardian: {
+            /**
+             * Guardian Id
+             * Format: uuid
+             */
+            guardian_id: string;
+            /** Seen Valid Until */
+            seen_valid_until?: string | null;
+        };
+        /** BatchResult */
+        BatchResult: {
+            /**
+             * Guardian Id
+             * Format: uuid
+             */
+            guardian_id: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "issued" | "skipped";
+            /** Reason */
+            reason?: ("not_in_section" | "active" | "disabled" | "other_branch" | "other_roles" | "changed" | "username_taken") | null;
+            /** Temporary Password */
+            temporary_password?: string | null;
+            /** Username */
+            username?: string | null;
+            /** Valid Until */
+            valid_until?: string | null;
         };
         /** Branch */
         Branch: {
@@ -3412,6 +3479,11 @@ export interface components {
             login: components["schemas"]["GuardianLogin"];
             /** Temporary Password */
             temporary_password: string;
+            /**
+             * Valid Until
+             * Format: date-time
+             */
+            valid_until: string;
         };
         /** LinkedChild */
         LinkedChild: {
@@ -3840,6 +3912,56 @@ export interface components {
              * Format: date
              */
             today: string;
+        };
+        /** ParentLoginBatch */
+        ParentLoginBatch: {
+            /** Guardians */
+            guardians: components["schemas"]["BatchGuardian"][];
+            /**
+             * Section Id
+             * Format: uuid
+             */
+            section_id: string;
+        };
+        /** ParentLoginList */
+        ParentLoginList: {
+            /** Class Name */
+            class_name: string;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Rows */
+            rows: components["schemas"]["ParentLoginRow"][];
+            /** Section Name */
+            section_name: string;
+        };
+        /** ParentLoginRow */
+        ParentLoginRow: {
+            /** Blocked Reason */
+            blocked_reason: ("other_branch" | "other_roles") | null;
+            /** Children */
+            children: components["schemas"]["BatchChild"][];
+            /** First Name */
+            first_name: string;
+            /**
+             * Guardian Id
+             * Format: uuid
+             */
+            guardian_id: string;
+            /** Last Name */
+            last_name: string | null;
+            /** Relation */
+            relation: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "none" | "never_signed_in" | "active" | "disabled" | "blocked";
+            /** Username */
+            username: string | null;
+            /** Valid Until */
+            valid_until: string | null;
         };
         /** ParentMonth */
         ParentMonth: {
@@ -6240,7 +6362,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description School suspended, password change required, or module/feature off */
+            /** @description Temporary password expired, or school suspended */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -11645,6 +11767,160 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    listParentLogins: {
+        parameters: {
+            query: {
+                section_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentLoginList"];
+                };
+            };
+            /** @description Missing, invalid or other-school access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied or module off */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found (also outside your branches) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (duplicate or in use) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    makeParentLogins: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ParentLoginBatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"][];
+                };
+            };
+            /** @description Missing, invalid or other-school access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Permission denied or module off */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Not found (also outside your branches) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Conflict (duplicate or in use) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many password requests (now or this hour) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description Busy, try again (see Retry-After) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };

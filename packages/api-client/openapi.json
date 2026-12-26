@@ -250,6 +250,145 @@
         "title": "Assignment",
         "type": "object"
       },
+      "BatchChild": {
+        "properties": {
+          "admission_no": {
+            "title": "Admission No",
+            "type": "string"
+          },
+          "first_name": {
+            "title": "First Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          }
+        },
+        "required": [
+          "id",
+          "admission_no",
+          "first_name",
+          "last_name"
+        ],
+        "title": "BatchChild",
+        "type": "object"
+      },
+      "BatchGuardian": {
+        "properties": {
+          "guardian_id": {
+            "format": "uuid",
+            "title": "Guardian Id",
+            "type": "string"
+          },
+          "seen_valid_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seen Valid Until"
+          }
+        },
+        "required": [
+          "guardian_id"
+        ],
+        "title": "BatchGuardian",
+        "type": "object"
+      },
+      "BatchResult": {
+        "properties": {
+          "guardian_id": {
+            "format": "uuid",
+            "title": "Guardian Id",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "issued",
+              "skipped"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_in_section",
+                  "active",
+                  "disabled",
+                  "other_branch",
+                  "other_roles",
+                  "changed",
+                  "username_taken"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "temporary_password": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temporary Password"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          }
+        },
+        "required": [
+          "guardian_id",
+          "outcome"
+        ],
+        "title": "BatchResult",
+        "type": "object"
+      },
       "Branch": {
         "properties": {
           "address": {
@@ -3552,11 +3691,17 @@
           "temporary_password": {
             "title": "Temporary Password",
             "type": "string"
+          },
+          "valid_until": {
+            "format": "date-time",
+            "title": "Valid Until",
+            "type": "string"
           }
         },
         "required": [
           "login",
-          "temporary_password"
+          "temporary_password",
+          "valid_until"
         ],
         "title": "IssuedLogin",
         "type": "object"
@@ -4542,6 +4687,170 @@
           "next_due_date"
         ],
         "title": "ParentFees",
+        "type": "object"
+      },
+      "ParentLoginBatch": {
+        "properties": {
+          "guardians": {
+            "items": {
+              "$ref": "#/components/schemas/BatchGuardian"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Guardians",
+            "type": "array"
+          },
+          "section_id": {
+            "format": "uuid",
+            "title": "Section Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "section_id",
+          "guardians"
+        ],
+        "title": "ParentLoginBatch",
+        "type": "object"
+      },
+      "ParentLoginList": {
+        "properties": {
+          "class_name": {
+            "title": "Class Name",
+            "type": "string"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "none",
+                "never_signed_in",
+                "active",
+                "disabled",
+                "blocked"
+              ]
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ParentLoginRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "section_name": {
+            "title": "Section Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "class_name",
+          "section_name",
+          "counts",
+          "rows"
+        ],
+        "title": "ParentLoginList",
+        "type": "object"
+      },
+      "ParentLoginRow": {
+        "properties": {
+          "blocked_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "other_branch",
+                  "other_roles"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked Reason"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/BatchChild"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "first_name": {
+            "title": "First Name",
+            "type": "string"
+          },
+          "guardian_id": {
+            "format": "uuid",
+            "title": "Guardian Id",
+            "type": "string"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "relation": {
+            "title": "Relation",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "none",
+              "never_signed_in",
+              "active",
+              "disabled",
+              "blocked"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          }
+        },
+        "required": [
+          "guardian_id",
+          "first_name",
+          "last_name",
+          "relation",
+          "status",
+          "blocked_reason",
+          "username",
+          "valid_until",
+          "children"
+        ],
+        "title": "ParentLoginRow",
         "type": "object"
       },
       "ParentMonth": {
@@ -9941,7 +10250,7 @@
                 }
               }
             },
-            "description": "School suspended, password change required, or module/feature off"
+            "description": "Temporary password expired, or school suspended"
           },
           "404": {
             "content": {
@@ -17160,6 +17469,195 @@
         "tags": [
           "students: people",
           "students: import"
+        ]
+      }
+    },
+    "/api/v1/students/parent-logins": {
+      "get": {
+        "operationId": "listParentLogins",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "section_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Section Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParentLoginList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied or module off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found (also outside your branches)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict (duplicate or in use)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Parent Logins",
+        "tags": [
+          "students: people",
+          "students: parent logins"
+        ]
+      },
+      "post": {
+        "description": "New logins (status \"none\") and new temporary passwords (\"never_signed_in\"); every other\nrow is skipped with the reason. One transaction, one result per guardian, in request order.",
+        "operationId": "makeParentLogins",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParentLoginBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BatchResult"
+                  },
+                  "title": "Response Makeparentlogins",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Missing, invalid or other-school access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Permission denied or module off"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not found (also outside your branches)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Conflict (duplicate or in use)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Too many password requests (now or this hour)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Busy, try again (see Retry-After)"
+          }
+        },
+        "summary": "Make Parent Logins",
+        "tags": [
+          "students: people",
+          "students: parent logins"
         ]
       }
     },

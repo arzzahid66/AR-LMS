@@ -67,8 +67,9 @@ main session (lead) → fss-backend → fss-frontend → fss-pwa-mobile → fss-
 - Repo: `github.com/arzzahid66/AR-LMS`. **`main` = reviewed, live-ready code only.** Nobody commits feature work directly to `main`.
 - One branch per milestone, from `main`: `feature/phase-0a-prototype`, `feature/phase-0b-foundation`, `feature/m1-auth`, … Small fixes: `fix/<short-name>`.
 - Commits follow Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `chore:`, `refactor:`), are small, and each one leaves tests passing.
-- When QA says READY FOR OWNER, the lead opens a **pull request** to `main`. **Only the owner merges.** Production deploys come from `main` (a git tag per release, e.g. `v0.1.0`).
-- AI agents don't push or merge without the owner's go-ahead.
+- **`develop` = all finished code together** (owner decision 2026-12-25). When QA says READY FOR OWNER and the branch is on GitHub, the lead opens a **pull request** to `develop` and merges it.
+- A release goes from `develop` to `main` by pull request. **Only the owner merges into `main`.** Production deploys come from `main` (a git tag per release, e.g. `v0.1.0`).
+- AI agents don't push or merge without the owner's go-ahead. Standing go-ahead: merging a QA-approved slice into `develop`, never into `main`.
 
 ## After every task
 - Run lint + tests (commands below once the code exists).
