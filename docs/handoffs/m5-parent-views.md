@@ -4,7 +4,7 @@
 - **Branch:** feature/m5-parent-views (on develop), worktree `.claude/worktrees/m5-parent`
 - **Feature flag:** `parent_portal` (existing, off); each part also needs its module (`attendance`, `fees`)
 - **Goal (one line):** a parent opens the phone and sees each child's attendance and fees, and only their own children's.
-- **Status:** backend ☑ · security ☑ (API + web) · frontend ☑ · pwa-mobile ☑ · qa ☐ · owner ☐
+- **Status:** backend ☑ · security ☑ (API + web) · frontend ☑ · pwa-mobile ☑ · qa ☑ · owner ☐
 
 ## Scope (lead, 2026-12-25; docs/PARENT-PORTAL.md 2.2-2.4)
 **Parent (role `parent`, only children linked through `student_guardians`; anyone else's child is 404):**
@@ -133,3 +133,35 @@ the attendance and fees parent JSON sends `Cache-Control: no-store` (shapes unch
 **Runs** (stack `fss-m5fe-*`, web 3612): vitest 195/195; `eslint .`, `tsc --noEmit` clean; e2e-api 32 + 37 8/8; mock `teacher-parent` + `shell` 47/47.
 **Not tested:** real phone or iOS, installed app (PDF save there), Lighthouse, real RTL layout, offline taps, back-forward cache in a headed browser.
 **Screenshots:** `docs/handoffs/screenshots/m5-parent-views/pwa-*.png`.
+
+## QA
+**Verdict: READY FOR OWNER** (2026-12-26, merged code `75054d2`, head `0021`). No app code changed by QA.
+
+**Runs** (private stack `fss-qa15-*`, API direct to Postgres)
+- API pytest in Linux with PDF tests: 328 passed, 0 failed, 0 skipped. ruff, format, mypy (121 files) clean; `alembic heads` 0021.
+- vitest 200/200; eslint, tsc clean; generated client current; mock e2e 89/89.
+- API-mode, all 286: first run 281 passed, 2 failed, 3 skipped (29/30 run apart, 12/12). Both failures were test-side, rerun of both files 15/15: final 283 passed, 3 skipped.
+  - Spec 14 still expected no "Attendance" link for a parent (old before M5): updated, a parent's link must be `/parent/attendance`.
+  - `auth-api` forgot-password needs `API_CONTAINER=<api container>` (my setup).
+- Skipped: lockout (`QA_LOCK_EMAIL`), platform-down, API-down (need a stopped service).
+
+**New spec 38 (7/7), class-batch login end to end at 360px**
+- Office slips -> first sign-in (no parent page before the change) -> own password -> children, attendance, fees, challan, PDF.
+- By hand, Rs 1,000.50 a month less 10% = Rs 900.45; months paid, part paid (99.55), voided, current: due Rs 1,701.35, overdue Rs 800.90 = collect page; reversed Rs 50 marked; voided challan 404 and not listed.
+- Attendance: days and counts equal the office report, two months; unmarked days empty; today "not marked", then "Absent" after the save.
+- Same phone and names in two schools: two logins, passwords not interchangeable, other child 404, token on the other host 401; `city-grammar` fees off 403. Classmate 404; office routes 403.
+- Two children (one Urdu name), alumni child keeps history; attendance off, both off, flag off: hidden and 403. `/parent/children` sends `no-store`.
+- Expired temporary password: clear message, no session; new slip works, old dead. Login disabled: next tap goes to sign-in.
+- Office parent logins with no current session: "Set a current academic session in School settings first" (seen in a browser, after "Show parents"). Closes the m2-class-parent-logins low.
+- `link-pending.tsx`: only a "Loading" mark, no data. `test_modules_flags.py`: any id in a `/parent` path needs the child check (V2 rest closed).
+
+**Findings:** none new in the app; nothing blocks. Still open from Security: V1 medium (one parent's parallel reads slow all schools: rate limit before a public deploy, lead), V3 low. W1 accepted. Low, tests: `QA_PSQL` is a container name in 29/30 and a psql command in 32-38.
+**Test note:** spec 38 ages two challans in the database (the API refuses a past due date) and toggles modules, flag and session: throwaway database only.
+
+**Not tested:** real phone, iOS, installed app (PDF save), RTL layout, offline; PgBouncer in this run (Security used it); load; attendance of earlier sessions (out of scope).
+
+**How to try it** (lead first: run this branch, apply `0021` to dev; flag `parent_portal` is already on for Al-Noor in the seed, otherwise turn it on in Super Admin)
+1. `http://localhost:3000/login?school=al-noor`, `admin` / `fss-dev-pass-2026` (seed account).
+2. Make a parent: Students > Parent logins > pick a class section > Show parents > Make logins > Yes, make them > note one slip's username and password. (One parent only: open the student > the guardian's "Create login".)
+3. Sign out, sign in with the slip, set a new password.
+4. Home shows today's attendance and fees; open Attendance, then Fees > a challan > Download PDF. Compare the amount with the office collect page of that student.

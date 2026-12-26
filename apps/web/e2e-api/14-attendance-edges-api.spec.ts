@@ -282,7 +282,10 @@ test("teacher without a class sees an empty list; accountant and parent see no a
   for (const user of ["accountant", "parent"]) {
     await page.context().clearCookies();
     await signIn(page, user);
-    await expect(page.getByRole("link", { name: "Attendance" }), user).toHaveCount(0);
+    // Since M5 a parent has their own children's attendance in the menu, never the office one.
+    const links = page.getByRole("link", { name: "Attendance" });
+    if (user === "parent") await expect(links.first(), user).toHaveAttribute("href", /^\/parent\/attendance/);
+    else await expect(links, user).toHaveCount(0);
     await page.goto("/admin/attendance");
     await expect(page.getByLabel("Date"), user).toHaveCount(0);
     await expect(main(page).getByText(CLASS), user).toHaveCount(0);
